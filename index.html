@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#162820">
+<title>Monkey Rush — Playable Prototype</title>
+<link rel="stylesheet" href="./src/styles.css">
+</head>
+<body>
+<main class="shell">
+<header><div><p class="eyebrow">PLAYABLE FOUNDATION · PROTOTYPE</p><h1>Monkey Rush</h1></div><button id="pause" type="button" disabled>Pause</button></header>
+<section class="game" aria-label="Monkey Rush game">
+ <div class="hud"><span id="world">World 01</span><span id="distance">0 / 2800 m</span><span id="coins">Coins: 0</span></div>
+ <canvas id="canvas" aria-label="Side-scrolling game scene"></canvas>
+ <div id="overlay" class="overlay"><div><p class="eyebrow" id="overlay-kicker">READY TO RUN</p><h2 id="overlay-title">Your adventure begins.</h2><p id="overlay-text">Jump over obstacles and collect coins.</p><button id="primary" type="button">Start run</button><button id="secondary" type="button" hidden>Next world</button></div></div>
+</section>
+<p id="status" class="sr-only" role="status" aria-live="polite"></p>
+<div class="controls"><p>Space / ↑ / tap the scene to jump. Esc to pause.</p><button id="jump" type="button" disabled>Jump ↑</button></div>
+<section class="progression"><div><h2>Worlds</h2><div id="worlds" class="choices"></div></div><div><h2>Warriors</h2><p class="muted" id="collection"></p><div id="characters" class="choices"></div></div></section>
+<footer>Development art only. Approved character and environment artwork has not been imported.</footer>
+</main>
+<script type="module" src="./src/app.mjs"></script>
+</body></html>
