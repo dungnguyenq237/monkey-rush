@@ -1,28 +1,35 @@
 # Resume checkpoint
 
-## Confirmed requirements
+## Approved source of truth
 
-- Lightweight browser WebGL, suitable for a later mobile adaptation.
-- Side-scrolling monkey obstacle runner, eleven worlds, one starter and ten unlockable characters, endless challenge.
-- Preserve the ten approved character concepts and their distinct palettes/equipment. The approved images and exact map designs are not available in this checkout.
+Ten supplied character detail sheets and one world progression board. Preserve palette, equipment and silhouette. Overview board shows outdated Jade Guardian and duplicated Lotus-like entry; individual sheet 01 Amber Dune Sentinel overrides it. Keep eleven named maps, correcting volcano's printed Map 2 to Map 3.
 
-## Foundation decisions (provisional)
+- Map 1 Jade Jungle: tutorial (starter Wanderer).
+- Map 2 Emerald Ruins: Amber Dune Sentinel.
+- Map 3 Blazing Volcano: Volcanic Raider.
+- Map 4 Moonlit Lakes: Azure Nomad.
+- Map 5 Gilded Forge: Golden Alchemist.
+- Map 6 Spirit Grove: Spirit Warden.
+- Map 7 Sky Cliffs: Wind Blade.
+- Map 8 Bone Desert: Bone Hunter.
+- Map 9 Mecha Canyon: Mecha Pilgrim.
+- Map 10 Lotus Sanctum: Lotus Blaze.
+- Map 11 Thunder Peak: Thunder Apostle and Endless Challenge.
 
-- Direct WebGL and browser-native modules instead of a heavy engine; no dependencies or build step. Rendering is replaceable; simulation is independent.
-- Flat procedural silhouette/geometry is engineering placeholder art only. Numbered world and warrior slots deliberately avoid inventing final names, accessories, or lore.
-- Keyboard and touch controls share the simulation; fixed timestep 120 Hz, bounded endless spawning, capped pixel ratio, local versioned saves.
-- Completion-based unlocks: world 1 unlocks warrior 1 and world 2; world 10 unlocks warrior 10 and world 11; world 11 unlocks endless.
-- OpenGame is a tooling/reference workflow, not assumed to be the production runtime.
+## Implementation
 
-## Remaining gates
+Catalog, corrected progression (v1 save migration), banana pickup visual, themed placeholder landmarks and hazard shapes, WebGL textured character pass with four discrete pose states, world/warrior card art loading, bounded texture allocation, keyboard/touch controls and fallback when art pack is absent.
 
-1. Recover the original approved image assets and exact world descriptions; create an asset manifest and review each silhouette/palette/equipment against its reference.
-2. Set up OpenGame locally and inspect relevant playable templates and QA guidance. Use its workflow for the art/gameplay pass; do not copy assets without checking licenses.
-3. Replace procedural placeholders with optimized sprite atlases or lightweight meshes and animation states; retain simulation contract.
-4. Add varied obstacle mechanics, stage-specific level design, sound, reduced-motion considerations, settings, and difficulty balancing.
-5. Execute the Node test suite, browser smoke tests and real mobile WebGL performance checks; validate save behavior and accessibility.
-6. Publish a static preview only after smoke tests and the art status is clear.
+The local art pack contains 44 320×256 transparent WebP pose files and 11 map-card images plus a manifest. Binary upload remains blocked by the separate container/connector environments; install the provided art pack in repo root before visual review. Some effects/crop edges need manual polish; Wanderer has only one full-sized gameplay pose. The four poses per warrior are static key poses, not a full run cycle.
 
-## Verification note
+## Next gates
 
-The deterministic simulation checks were executed in the implementation environment before writing the commit. Node test runner execution in a cloned checkout and real browser/GPU validation were not available there; those are still required.
+1. Add asset pack to repo and validate WebGL texture uploads in a real browser.
+2. Use OpenGame Studio/MCP and relevant reference workflow; no execution claimed yet.
+3. Create seamless layered painterly environment art and multi-frame movement cycles from approved designs.
+4. Implement varied obstacle mechanics, power-ups (golden banana, rage, shield, magnet, super jump), sound, settings and difficulty tuning.
+5. Run browser/mobile smoke, performance and gameplay tests. Release preview only after visual QA.
+
+## Verification
+
+Deterministic tests cover all eleven finite stages, migration, corrected unlock order, landing state and endless mode. Browser/GPU testing of the newly added sprite pass remains required.

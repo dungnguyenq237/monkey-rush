@@ -1,28 +1,26 @@
 # Monkey Rush
 
-A WebGL side-scrolling runner with eleven fantasy worlds, unlockable monkey warriors, and an endless challenge.
+A lightweight WebGL side-scrolling runner with eleven fantasy worlds, one starter monkey, ten unlockable warriors and an endless challenge.
 
-## Playable foundation
+## Run
 
-Zero-dependency browser-native WebGL prototype. Open locally with Node.js 22+:
+Node.js 22+:
 
 ```sh
 npm test
 npm run dev
 ```
 
-Open http://127.0.0.1:4173. Space, Up Arrow, touch or the Jump button jumps; Escape pauses. Complete each finite world to unlock the next world and warrior; complete world 11 to unlock endless mode. Progress saves locally.
+Open http://127.0.0.1:4173. Space, Up Arrow, touch or Jump jumps; Escape pauses. Clear Jade Jungle to unlock Emerald Ruins; clear Maps 2–11 to unlock the ten approved warriors. Map 11 also unlocks endless mode. Versioned progress saves locally.
 
-## Implementation status
+## Reference art
 
-- Fixed-step simulation, deterministic obstacles, jump/collision, coins, finite/endless tracks, local progression.
-- Batched native WebGL geometry; responsive canvas; keyboard/touch inputs; basic procedural animation.
-- 11 world slots and 11 warrior slots. **All current character and map art is temporary engineering art.** Do not represent palette variants as the approved artwork.
-- Browser playtesting, mobile device performance, final art, game feel, sound and publishing remain pending.
-- No external services, tracking, or runtime dependencies.
+The ten supplied character sheets and a world progression board define the approved direction. `src/catalog.mjs` records names, recognizable gear and map order. Amber Dune Sentinel supersedes outdated Jade Guardian. Emerald Ruins remains Map 2; duplicated/misnumbered overview entries are corrected by the individual sheets and eleven map cards.
 
-## OpenGame reference
+The separately generated reference art pack contains 44 pose WebPs (41 distinct source poses, Wanderer repeats one), 11 world-card crops and a manifest. Extract it at the repository root so `assets/manifest.json`, `assets/characters/<slug>/<pose>.webp`, and `assets/worlds/<slug>.webp` exist. It is not included in this commit because the available GitHub connector cannot transfer local binary files directly. The runtime checks the manifest and uses a textured WebGL pass when installed; otherwise it clearly shows a procedural fallback. These are reference-derived key poses, not final sprite cycles. Map landmarks are procedural silhouettes, not final painted layers.
 
-Use [OpenGame](https://github.com/nexu-io/opengame) as a local development and review workflow. Its public catalog describes Lantern Hop (side-view jumping), Sky Runner (mobile runner input), and its playtest/verification process. This initial implementation is independent code, not a copied template. OpenGame Studio/MCP is not installed or executed in this environment. Follow the upstream setup documentation in the next agent environment before reference-led art production and QA.
+## Remaining gates
 
-See [the checkpoint](docs/checkpoint.md) for boundaries and the next tasks.
+Multi-frame animations, complete Wanderer poses, production parallax art, distinct hazard mechanics (including pits and moving hazards), power-ups, audio, balance, browser/mobile testing, OpenGame tooling/playtest and release.
+
+[OpenGame](https://github.com/nexu-io/opengame) is the requested reference/tooling workflow; the Studio/MCP setup still needs to be executed in a compatible local agent environment. See [checkpoint](docs/checkpoint.md).
