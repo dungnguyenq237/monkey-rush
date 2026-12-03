@@ -1,23 +1,23 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#162820">
-<title>Monkey Rush — Playable Prototype</title>
-<link rel="stylesheet" href="./src/styles.css">
-</head>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101a17"><meta name="description" content="Chạy cùng Wanderer qua 11 vùng đất, vượt chướng ngại vật và khám phá 10 nhân vật trong Monkey Rush."><title>Monkey Rush · Hành trình của Wanderer</title><link rel="icon" href="./assets/face-0.webp"><link rel="preload" href="./assets/scene-0.webp" as="image"><link rel="stylesheet" href="./style.css"></head>
 <body>
-<main class="shell">
-<header><div><p class="eyebrow">PLAYABLE FOUNDATION · PROTOTYPE</p><h1>Monkey Rush</h1></div><button id="pause" type="button" disabled>Pause</button></header>
-<section class="game" aria-label="Monkey Rush game">
- <div class="hud"><span id="world">World 01</span><span id="distance">0 / 2800 m</span><span id="coins">Bananas: 0</span></div>
- <canvas id="canvas" aria-label="Side-scrolling game scene"></canvas>
- <div id="overlay" class="overlay"><div><p class="eyebrow" id="overlay-kicker">READY TO RUN</p><h2 id="overlay-title">Your adventure begins.</h2><p id="overlay-text">Jump over obstacles and collect bananas.</p><button id="primary" type="button">Start run</button><button id="secondary" type="button" hidden>Next world</button></div></div>
-</section>
-<p id="status" class="sr-only" role="status" aria-live="polite"></p>
-<div class="controls"><p>Space / ↑ / tap the scene to jump. Esc to pause.</p><button id="jump" type="button" disabled>Jump ↑</button></div>
-<section class="progression"><div><h2>Worlds</h2><div id="worlds" class="choices"></div></div><div><h2>Warriors</h2><p class="muted" id="collection"></p><div id="characters" class="choices"></div></div></section>
-<footer id="art-status">Checking reference sprite pack…</footer>
-</main>
-<script type="module" src="./src/app.mjs"></script>
+<svg aria-hidden="true" class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17"/></symbol>
+<symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+<symbol id="i-muted" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V3m0 1c5-4 9 4 15 0l-2 5 2 3c-6 4-10-4-15 0"/></symbol>
+<symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-3a8 8 0 0 1 16 0v3z"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 4v16m8-16v16" stroke-width="4"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 8a3 3 0 0 1 6 1c0 2-3 2-3 5m0 2v1"/></symbol>
+</defs></svg>
+<div id="home">
+<header class="nav"><div class="nav-inner"><a class="brand" href="./" aria-label="Monkey Rush"><span class="crest"><img src="./assets/face-0.webp" alt=""></span><span>MONKEY<span class="gold">RUSH</span></span></a><nav><button id="atlasNav" class="nav-link current"><svg><use href="#i-map"/></svg>Hành trình</button><button id="runnersNav" class="nav-link"><svg><use href="#i-person"/></svg>Nhân vật</button></nav><div class="tools"><button class="round" id="help" aria-label="Cách chơi"><svg><use href="#i-help"/></svg></button><button class="round" id="sound" aria-label="Âm thanh"><svg><use href="#i-sound"/></svg></button></div></div></header>
+<main><section class="hero" aria-labelledby="title"><div class="scene"></div><div class="hero-shade"></div><img class="hero-actor" src="./assets/hero.webp" alt="Wanderer bật nhảy qua khu rừng"><div class="hero-inner"><div class="hero-copy"><div class="eyebrow"><i></i> HÀNH TRÌNH CỦA WANDERER</div><h1 id="title">MONKEY<br><em>RUSH</em></h1><p>Vượt 11 vùng đất, thu thập chuối vàng và đánh thức 10 chiến binh huyền thoại.</p><button id="play" class="primary"><span class="triangle"></span><span>Bắt đầu chạy</span></button></div><div class="hero-place"><svg><use href="#i-flag"/></svg><span><small id="placeNo"></small><strong id="placeName">Jade Jungle</strong></span></div></div></section>
+<section class="atlas" id="atlas"><div class="section-title"><div><div class="eyebrow"><i></i> WORLD ATLAS</div><h2>Bản đồ hành trình</h2></div><div class="atlas-tools"><span id="mapCount"></span><button id="prev" class="round" aria-label="Cuộn bản đồ sang trái">‹</button><button id="next" class="round" aria-label="Cuộn bản đồ sang phải">›</button></div></div><div id="cards" class="rail" tabindex="0" aria-label="11 vùng đất"></div><button id="endless" class="secondary" hidden>Chạy vô tận →</button></section></main></div>
+<section id="arena" hidden aria-label="Đường chạy"><canvas id="field" tabindex="0" aria-label="Đường chạy WebGL. Nhấn Space hoặc chạm để nhảy."></canvas><div class="hud"><div><small id="hudMap"></small><b id="hudDistance">0 m</b></div><div class="hud-mid"><span id="hudPower"></span><span id="fruitCount"></span></div><button class="round" id="pause" aria-label="Tạm dừng"><svg><use href="#i-pause"/></svg></button></div><div class="meter"><i id="meterFill"></i></div><div class="tutorial" id="tutorial">Chạm hoặc giữ <kbd>Space</kbd> để nhảy · Nhấn lần hai để nhảy đôi</div></section>
+<dialog id="modal" aria-labelledby="dialogTitle"><div id="panel"></div></dialog>
+<script type="module" src="./build/main.js"></script>
 </body></html>
