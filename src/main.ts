@@ -149,7 +149,7 @@ modal.addEventListener('cancel',e=>{if(view==='paused'){e.preventDefault();resum
 field.addEventListener('pointerdown',e=>{if(view==='run'&&e.isPrimary&&e.button===0){e.preventDefault();field.setPointerCapture(e.pointerId);run?.jump()}})
 for(const ev of ['pointerup','pointercancel','lostpointercapture'])field.addEventListener(ev,()=>{if(run)run.hold=false})
 const moveKeys=new Set(['ArrowLeft','ArrowRight','KeyA','KeyD'])
-for(const button of el('bossControls').querySelectorAll<HTMLButtonElement>('button')){
+for(const button of Array.from(el('bossControls').querySelectorAll<HTMLButtonElement>('button'))){
   const action=button.dataset.move!
   button.addEventListener('pointerdown',e=>{if(view!=='run'||!run?.boss)return;e.preventDefault();button.setPointerCapture(e.pointerId);if(action==='jump')run.jump();else{touch.add(action);syncMovement()}})
   for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,()=>{touch.delete(action);if(run&&action==='jump')run.hold=false;syncMovement()})
