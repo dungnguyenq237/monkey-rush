@@ -5,8 +5,24 @@ import { worlds } from '../build/worlds.js'
 import { lastRunner, readSave } from '../build/save.js'
 
 // Drive only public inputs. All movement, collisions, pickups and terrain stay live.
-function drive(run,limit=16000){
+function dodge(run){
+  const b=run.boss
+  let target=300
+  if(b.state==='telegraph'||b.state==='active'){
+    if(b.attack==='root')target=b.target<300?Math.min(550,b.target+105):Math.max(50,b.target-105)
+    else if(b.attack==='storm')target=b.safeLane*200+100
+    else if(b.state==='active'){
+      const z=b.zones()[0]
+      const toward=b.side===1?b.x-z.x:z.x-b.x
+      if(toward>=0&&toward<105&&run.grounded)run.jump()
+    }
+  }
+  run.moveAxis=Math.abs(target-b.x)>9?Math.sign(target-b.x):0
+}
+function drive(run,limit=35000){
   for(let i=0;i<limit&&run.outcome==='running';i++){
+    if(run.boss){dodge(run);run.tick(1/120);continue}
+    run.moveAxis=0
     const hazard=run.hazards.find(h=>!h.hit&&h.x>run.distance-10)
     const ground=run.ground.find(g=>g.end>run.distance)
     const obstacle=(hazard?.x??Infinity)-run.distance

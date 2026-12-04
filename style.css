@@ -11,3 +11,11 @@ dialog{color:var(--text);background:#17251f;border:1px solid #5d7056;border-radi
 
 
 #fruitCount{display:inline-flex;align-items:center;gap:4px}#fruitCount::before{content:'';width:20px;height:20px;background:url('./assets/props.webp') 33.333% 33.333%/400% 400%}
+
+/* Boss controls stay available on narrow/touch screens; keyboard input uses the same axis. */
+.boss-hud{position:absolute;top:max(84px,calc(env(safe-area-inset-top) + 70px));left:50%;transform:translateX(-50%);width:min(460px,86%);padding:10px 15px;border:1px solid #dfcb83a0;border-radius:12px;background:linear-gradient(135deg,#10231ff2,#1b2925df);box-shadow:0 6px 28px #0717128a;text-align:center;pointer-events:none}
+.boss-hud strong{font:600 clamp(15px,2.4vw,22px)/1.15 Display,Impact,sans-serif;color:#ffe1a3;letter-spacing:.08em}
+.boss-meter{height:8px;background:#0a1513;border:1px solid #7e8866;border-radius:20px;margin:8px 0;overflow:hidden}.boss-meter i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#c86549,#f6c76f);transition:width .15s ease}
+.boss-info{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;font-weight:bold;color:#fff0be}#bossLives{color:#ff9c87;font-size:18px;white-space:nowrap}#bossStatus{text-align:right}
+.boss-controls{display:none;position:absolute;inset:auto 4% max(4%,env(safe-area-inset-bottom));justify-content:space-between;pointer-events:none}.boss-controls div{display:flex;gap:10px}.boss-controls button{pointer-events:auto;touch-action:none;width:56px;height:56px;border-radius:16px;background:#10261ecb;border:1px solid #c4d09d;color:#fff2ba;font-size:29px;box-shadow:0 3px 8px #0006}
+@media(pointer:coarse),(max-width:760px){.boss-controls:not([hidden]){display:flex}.boss-hud{top:max(72px,calc(env(safe-area-inset-top) + 58px));padding:7px 10px}}
