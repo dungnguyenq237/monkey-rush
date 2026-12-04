@@ -147,6 +147,8 @@ function hud() {
 function frame(now) {
     if (view !== 'run' || !run || !renderer)
         return;
+    if (last)
+        renderer.trackFrame(now - last);
     const dt = last ? Math.min((now - last) / 1000, .09) : 0;
     last = now;
     acc += dt;

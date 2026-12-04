@@ -104,6 +104,7 @@ function hud(){
 }
 function frame(now:number){
   if(view!=='run'||!run||!renderer)return
+  if(last)renderer.trackFrame(now-last)
   const dt=last?Math.min((now-last)/1000,.09):0;last=now;acc+=dt
   while(acc>=1/120){run.tick(1/120);acc-=1/120}
   renderer.draw(run,save.selected,reduced.matches)

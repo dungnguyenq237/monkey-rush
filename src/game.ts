@@ -11,6 +11,8 @@ export class Run {
   height = 0
   velocity = 0
   jumps = 0
+  lastLanding = -1
+  lastJump = -1
   hold = false
   grounded = true
   clock = 0
@@ -64,6 +66,7 @@ export class Run {
   }
   jump(){
     if(this.outcome!=='running'||this.jumps>=2)return
+    this.lastJump=this.clock
     this.velocity=this.superJump>0?548:455
     this.grounded=false;this.jumps++;this.hold=true
     this.onSound(this.jumps===2?'double':'jump')
@@ -83,7 +86,7 @@ export class Run {
     this.height+=this.velocity*dt
     const floor=this.ground.some(g=>this.distance+9>g.start&&this.distance-9<g.end)
     if(floor&&prev>=-.1&&this.height<=0){
-      if(!this.grounded&&this.velocity < -230){this.onSound('land');this.landing=.1}
+      if(!this.grounded&&this.velocity < -230){this.onSound('land');this.landing=.1;this.lastLanding=this.clock}
       this.height=0;this.velocity=0;this.jumps=0;this.grounded=true
     }else if(this.grounded){this.grounded=false;this.jumps=1}
     if(this.height < -110){this.lose('Bạn đã rơi xuống vực.');return}

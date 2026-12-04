@@ -9,6 +9,8 @@ export class Run {
         this.height = 0;
         this.velocity = 0;
         this.jumps = 0;
+        this.lastLanding = -1;
+        this.lastJump = -1;
         this.hold = false;
         this.grounded = true;
         this.clock = 0;
@@ -64,6 +66,7 @@ export class Run {
     jump() {
         if (this.outcome !== 'running' || this.jumps >= 2)
             return;
+        this.lastJump = this.clock;
         this.velocity = this.superJump > 0 ? 548 : 455;
         this.grounded = false;
         this.jumps++;
@@ -91,6 +94,7 @@ export class Run {
             if (!this.grounded && this.velocity < -230) {
                 this.onSound('land');
                 this.landing = .1;
+                this.lastLanding = this.clock;
             }
             this.height = 0;
             this.velocity = 0;
