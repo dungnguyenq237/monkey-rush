@@ -1,5 +1,5 @@
 export const worlds = [
-  {name:'Jade Jungle', runner:'Wanderer', color:'#9ccc78', land:'#384640', trim:'#a3b459', weather:'Nắng sớm', clue:'Nhảy qua đá và thân cây. Nhảy lần hai trên không để vượt hố.', hazards:[0,1,2]},
+  {name:'Jade Jungle', runner:'Wanderer', color:'#9ccc78', land:'#384640', trim:'#a3b459', weather:'Nắng sớm', clue:'Vượt rừng rậm, né đòn của Banyan Sentinel và Jade Naga. Giữ khiên để sống sót.', hazards:[0,1,2]},
   {name:'Emerald Ruins',runner:'Amber Dune Sentinel',color:'#bad296',land:'#47574b',trim:'#98b270',weather:'Sương nhẹ',clue:'Những bẫy gai đầu tiên xuất hiện giữa các cổng đá.',hazards:[2,3,0]},
   {name:'Blazing Volcano',runner:'Volcanic Raider',color:'#ff966c',land:'#53313c',trim:'#ea8153',weather:'Tàn lửa',clue:'Đá lăn lao về phía bạn. Canh bước nhảy sớm hơn.',hazards:[4,0,3]},
   {name:'Moonlit Lakes',runner:'Azure Nomad',color:'#96bbff',land:'#273d56',trim:'#78aba9',weather:'Đêm trăng',clue:'Dùng cú nhảy thứ hai để qua những nhịp cầu đứt.',hazards:[1,2,3]},
