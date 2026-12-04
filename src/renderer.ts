@@ -1,5 +1,6 @@
 import { jungleAtlas, jungleLife, waterfalls } from './jade.js'
 import { Run } from './game.js'
+import { ARENA_WIDTH, type BossEncounter } from './boss.js'
 import { asset, worlds } from './worlds.js'
 type Texture={id:WebGLTexture;w:number;h:number}
 const vert=`attribute vec2 p,uv;attribute vec4 tint;uniform vec2 size;varying vec2 v;varying vec4 c;void main(){gl_Position=vec4(p/size*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);v=uv;c=tint;}`
@@ -50,6 +51,7 @@ export class Renderer{
   private props!:Texture
   private jungle?:Texture
   private strideSheet?:Texture
+  private guardians?:Texture
   private jade=false
   private resolution=1
   private frameCount=0
@@ -95,6 +97,7 @@ export class Renderer{
     this.resolution=1;this.frameCount=0;this.slowFrames=0
     if(this.jade){
       this.jungle??=this.upload(jungleAtlas())
+      this.guardians??=this.upload(guardianAtlas())
       if(runner===0)this.strideSheet??=await this.load('jade-stride')
     }
     ;[this.bg,this.actor,this.props]=await Promise.all([this.load('scene-'+stage),this.load('runner-'+runner),this.load('props')])
@@ -160,13 +163,18 @@ export class Renderer{
   }
   private jadeActor(run:Run,runner:number,x:number,foot:number,reduced:boolean){
     const size=runner===0?104:105
-    const cycle=run.distance/113
+    const cycle=(run.boss?.travel??run.distance)/113
+    const facing=run.boss?.facing??1
     const phase=cycle*2*Math.PI
     const alpha=run.grace>0&&Math.sin(run.clock*38)>0?.55:1
     if(run.grounded&&run.landing===0){
+      if(run.boss&&Math.abs(run.boss.vx)<5){
+        const bob=reduced?0:Math.sin(run.clock*3)*1.5
+        this.quad(this.actor,x-size/2,foot-size+3+bob,size,size,facing===1?0:.25,0,.25*facing,1,1,1,1,alpha);return
+      }
       if(runner===0){
         const frame=Math.floor(cycle*32)%32
-        this.quad(this.strideSheet!,x-size*.5,foot-size*.93,size,size,(frame%8)/8,Math.floor(frame/8)/4,1/8,1/4,1,1,1,alpha)
+        this.quad(this.strideSheet!,x-size*.5,foot-size*.93,size,size,(frame%8+(facing===-1?1:0))/8,Math.floor(frame/8)/4,facing/8,1/4,1,1,1,alpha)
       }else this.animatedStride(x-size*.5,foot-size+2,size,reduced?0:phase,alpha)
       return
     }
@@ -179,11 +187,41 @@ export class Renderer{
       angle+=Math.PI*2*t*t*(3-2*t)
     }
     const h=size*stretch,w=size/stretch
-    this.quad(this.actor,x-w/2,foot-h+3,w,h,landing>0?.75:.5,0,.25,1,1,1,1,alpha,0,angle)
+    this.quad(this.actor,x-w/2,foot-h+3,w,h,(landing>0?.75:.5)+(facing===-1?.25:0),0,.25*facing,1,1,1,1,alpha,0,angle)
+  }
+  private drawGuardian(b:BossEncounter,W:number,floor:number,t:number,reduced:boolean){
+    const scale=W/ARENA_WIDTH,vertical=Math.min(1,scale)
+    const main=b.kind==='main',pulse=reduced?0:Math.sin(t*4),charge=b.state==='telegraph'?b.warningProgress:0
+    const size=Math.min(W*.46,main?260:220),x=W*.73
+    const opacity=b.state==='victory'?Math.max(0,1-b.time/1.35):1
+    this.quad(this.white,0,0,W,floor,0,0,1,1,.04,.14,.12,main?.16+b.phase*.07:.1)
+    const y=floor-size*.86+pulse*3
+    this.quad(this.guardians!,x-size/2,y,size,size,main?.5:0,0,.5,.5,1,1,1,opacity,0,pulse*.025)
+    // Separate animated limbs, glowing eyes and energy crown.
+    this.quad(this.guardians!,x-size*.51,y+size*.38,size*.45,size*.45,main?.5:0,.5,.25,.5,1,1,1,opacity,0,-.18-charge*.7+pulse*.08)
+    this.quad(this.guardians!,x+size*.16,y+size*.38,size*.45,size*.45,main?.5:0,.5,.25,.5,1,1,1,opacity,0,.18+charge*.7-pulse*.08)
+    if(!reduced)for(let i=0;i<8;i++){
+      const a=t*.7+i*Math.PI/4
+      this.stamp(5,x+Math.cos(a)*size*.45,y+size*.45+Math.sin(a)*size*.35,18+charge*24,18+charge*24,.25+charge*.35)
+    }
+    const warning=b.state==='telegraph'
+    for(const z of b.zones(warning)){
+      const zx=(z.x-z.w/2)*scale,zw=z.w*scale,zy=floor-(z.y+z.h)*vertical,zh=z.h*vertical
+      if(warning){
+        this.quad(this.white,zx,floor-7,zw,7,0,0,1,1,1,.25,.12,.85)
+        this.quad(this.white,zx,zy,zw,zh,0,0,1,1,1,.2,.08,.12+charge*.18)
+      }else{
+        const root=b.attack==='root'||b.attack==='storm'
+        this.quad(this.white,zx,zy,zw,zh,0,0,1,1,root?.3:.95,root?.95:.61,.21,.47)
+        this.quad(this.guardians!,zx,zy,zw,zh,.75,.5,.25,.5,1,1,1,.95)
+      }
+    }
+    if(b.attack==='storm'&&(warning||b.state==='active'))this.quad(this.white,b.safeLane*200*scale,floor-5,200*scale,5,0,0,1,1,.5,1,.55,.8)
   }
   draw(run:Run,runner:number,reduced:boolean){
     const W=this.width,H=this.height,pos=run.distance,clock=run.clock
-    const playerX=Math.min(W*.24,238),floor=H*(W/H<1?.69:.775)
+    const boss=run.boss,arenaScale=W/ARENA_WIDTH
+    const playerX=boss?boss.x*arenaScale:Math.min(W*.24,238),floor=H*(W/H<1?.69:.775)
     const tileW=Math.max(W*.89,H*this.bg.w/this.bg.h)
     const shift=reduced?0:pos*.115,first=Math.floor(shift/tileW)
     for(let i=first;i<=first+2;i++)this.quad(this.bg,i*tileW-shift,0,tileW+.2,H,i%2?1:0,0,i%2?-1:1)
@@ -200,7 +238,12 @@ export class Renderer{
       jungleLife(this.stamp,W,H,floor,pos,clock,false)
     }
     const left=pos-playerX
-    for(const ground of run.ground){
+    if(boss){
+      for(let x=0;x<W;x+=180)this.quad(this.land,x,floor,180,Math.min(150,H-floor))
+      if(H-floor>150)this.quad(this.white,0,floor+149,W,H-floor-148,0,0,1,1,.065,.12,.15,1)
+      this.drawGuardian(boss,W,floor,clock,reduced)
+    }
+    for(const ground of boss?[]:run.ground){
       const begin=Math.max(ground.start,left),end=Math.min(ground.end,left+W)
       if(end<=begin)continue
       for(let cur=begin;cur<end-.01;){
@@ -211,16 +254,16 @@ export class Renderer{
       }
       if(H-floor>150)this.quad(this.white,begin-left,floor+149,end-begin+1,H-floor-148,0,0,1,1,.065,.12,.15,1)
     }
-    for(const h of run.hazards){
+    for(const h of boss?[]:run.hazards){
       const x=h.x-left;if(h.hit||x < -70||x>W+70)continue
       this.prop(h.kind,x,floor+2,h.kind===3?58:h.kind===1?82:61)
     }
-    for(const it of run.items){
+    for(const it of boss?[]:run.items){
       const x=it.x-left;if(it.taken||x< -30||x>W+30)continue
       const bob=reduced?0:Math.sin(clock*4+it.x)*2.5
       this.prop(it.kind,x,floor-it.y+14+bob,it.kind<7?27:39)
     }
-    const foot=floor-run.height
+    const foot=floor-run.height*(boss?Math.min(1,arenaScale):1)
     if(run.shield||run.rage>0||run.superJump>0||run.magnet>0){
       const kind=run.shield?8:run.rage>0?7:run.magnet>0?9:10
       this.prop(kind,playerX-41,foot-55,22,.95)
@@ -252,7 +295,7 @@ export class Renderer{
         const y=(i*71.4+clock*(run.stage===10?110:9))%(floor-16)
         this.quad(this.white,x,y,run.stage===10?1.4:2+i%3,run.stage===10?9:2,0,0,1,1,1,run.stage===5?.65:.91,.62,.4)
       }
-      if(run.grounded)for(let i=0;i<5;i++){
+      if(run.grounded&&(!boss||Math.abs(boss.vx)>5))for(let i=0;i<5;i++){
         const f=(clock*2.6+i*.2)%1
         this.quad(this.white,playerX-22-f*36,floor-6-Math.sin(f*Math.PI)*9,6*(1-f)+1,3,0,0,1,1,.91,.84,.64,(1-f)*.48)
       }
@@ -268,3 +311,42 @@ export class Renderer{
 }
 const corners=[0,1,2,2,1,3]
 
+
+function guardianAtlas(){
+  const c=document.createElement('canvas');c.width=1024;c.height=1024
+  const g=c.getContext('2d')!
+  function shape(points:number[][],fill:string,stroke='#102c2b',width=7){
+    g.beginPath();points.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fillStyle=fill;g.fill();g.strokeStyle=stroke;g.lineWidth=width;g.lineJoin='round';g.stroke()
+  }
+  function oval(x:number,y:number,rx:number,ry:number,fill:string,stroke='#102c2b'){
+    g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fillStyle=fill;g.fill();g.strokeStyle=stroke;g.lineWidth=6;g.stroke()
+  }
+  function cell(x:number,y:number,paint:()=>void){g.save();g.translate(x,y);paint();g.restore()}
+  cell(0,0,()=>{
+    // Banyan Sentinel: carved bark armour, moss mantle and amber eyes.
+    shape([[85,430],[98,248],[145,196],[125,97],[205,139],[256,53],[306,139],[387,91],[367,198],[420,254],[435,430],[335,477],[256,430],[180,477]],'#694936')
+    shape([[115,257],[180,180],[256,196],[333,180],[398,257],[362,383],[256,425],[148,383]],'#3e6750')
+    shape([[157,201],[190,112],[231,181],[256,86],[292,181],[337,112],[361,201],[256,240]],'#8cb75b')
+    shape([[164,265],[205,248],[256,269],[307,248],[348,265],[323,340],[256,365],[189,340]],'#b58b52')
+    oval(206,285,23,12,'#ffdc64');oval(306,285,23,12,'#ffdc64')
+    shape([[228,328],[256,305],[284,328],[256,352]],'#422e28')
+    for(let i=0;i<5;i++)shape([[135+i*58,376],[148+i*58,353],[168+i*58,376],[155+i*58,402]],'#a6c67a','#294b39',4)
+  })
+  cell(512,0,()=>{
+    // Jade Naga: serpentine temple guardian with golden crest and layered scales.
+    oval(256,421,191,69,'#24675d')
+    oval(285,365,127,79,'#429a7d')
+    shape([[145,369],[147,220],[89,174],[135,102],[211,139],[256,57],[301,139],[377,102],[423,174],[365,220],[365,369],[256,420]],'#237568')
+    shape([[110,169],[157,83],[193,138],[256,24],[319,138],[355,83],[402,169],[342,222],[256,188],[170,222]],'#e9c15c','#3f5039')
+    shape([[163,197],[205,162],[256,191],[307,162],[349,197],[333,285],[256,344],[179,285]],'#84c3a0')
+    shape([[184,212],[235,228],[211,249],[177,239]],'#f9ed81')
+    shape([[328,212],[277,228],[301,249],[335,239]],'#f9ed81')
+    shape([[206,278],[256,260],[306,278],[280,319],[231,319]],'#173d3b')
+    shape([[214,279],[230,300],[237,280],[275,280],[282,300],[298,279]],'#fff1bd','#173d3b',3)
+    for(let row=0;row<3;row++)for(let i=0;i<5;i++)oval(160+i*48+(row%2)*12,350+row*34,24,17,row%2?'#438d73':'#6ab99c','#245b50')
+  })
+  cell(0,512,()=>{shape([[48,45],[148,20],[203,112],[167,228],[75,288],[29,231],[49,158]],'#77533e');shape([[62,81],[145,56],[171,127],[123,185],[67,150]],'#92ba65');shape([[65,209],[99,187],[140,199],[163,243],[91,273]],'#b89157')})
+  cell(512,512,()=>{shape([[40,48],[126,20],[213,87],[174,182],[220,235],[155,286],[78,243],[101,154]],'#3c927a');shape([[56,79],[130,39],[188,88],[143,124],[101,108]],'#e0be61');shape([[90,193],[146,172],[190,222],[151,260]],'#82c7a3')})
+  cell(768,512,()=>{g.save();g.scale(.5,1);shape([[12,495],[28,205],[106,323],[155,37],[229,297],[299,110],[344,338],[452,188],[495,495]],'#bce86c','#287a5e',12);g.restore()})
+  return c
+}
