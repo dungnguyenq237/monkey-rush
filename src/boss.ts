@@ -3,19 +3,25 @@ export const ARENA_WIDTH=600
 export const PLAYER_RADIUS=13
 export const PLAYER_BODY=53
 export type BossKind='mini'|'main'
-export type Attack='wave'|'seed'|'root'|'storm'
+export type Attack='sickle'|'pinion'|'echo'|'stampede'|'antler'|'crown'
 export type BossState='intro'|'telegraph'|'active'|'recovery'|'phase'|'victory'|'done'
 export type BossCue='warn'|'attack'|'phase'|'bossWin'
 export type Zone={x:number;y:number;w:number;h:number}
-export const BOSS_NAMES:Record<BossKind,string>={mini:'Banyan Sentinel',main:'Jade Naga'}
-export const ATTACK_NAMES:Record<Attack,string>={wave:'Sóng chấn động — nhảy!',seed:'Ngọc độc — nhảy cao!',root:'Rễ trồi — rời vùng đỏ!',storm:'Bão ngọc — vào vùng sáng!'}
+export const BOSS_NAMES:Record<BossKind,string>={mini:'Phi Vũ • Đao vương',main:'Bích Lân • Sơn chủ'}
+export const ATTACK_NAMES:Record<Attack,string>={
+  sickle:'Liêm vũ · nhảy qua lưỡi đao', pinion:'Lông xuyên đá · rời dấu ấn',
+  echo:'Hồi nhận · nhảy cả lượt về', stampede:'Địa triều · nhảy qua sừng đá',
+  antler:'Sừng trồi · tránh vệt nứt', crown:'Thiên miện · tìm cổng ngọc'
+}
 type Pattern={attack:Attack;warning:number;active:number;recovery:number}
-const wave:Pattern={attack:'wave',warning:.95,active:1.75,recovery:.55}
-const seed:Pattern={attack:'seed',warning:1,active:1.85,recovery:.65}
-const root:Pattern={attack:'root',warning:1.15,active:.48,recovery:.6}
-const storm:Pattern={attack:'storm',warning:1.65,active:.6,recovery:.7}
-const MINI:readonly Pattern[][]=[[wave,root,wave,root]]
-const MAIN:readonly Pattern[][]=[[wave,seed,root],[storm,seed,root],[wave,storm,seed,root]]
+const sickle:Pattern={attack:'sickle',warning:.95,active:1.65,recovery:.52}
+const echo:Pattern={attack:'echo',warning:1.15,active:3.3,recovery:.65}
+const pinion:Pattern={attack:'pinion',warning:1,active:.82,recovery:.6}
+const stampede:Pattern={attack:'stampede',warning:1.05,active:1.7,recovery:.63}
+const antler:Pattern={attack:'antler',warning:1.05,active:.86,recovery:.65}
+const crown:Pattern={attack:'crown',warning:1.6,active:1.05,recovery:.75}
+const MINI:readonly Pattern[][]=[[sickle,pinion,echo,pinion]]
+const MAIN:readonly Pattern[][]=[[stampede,antler],[crown,antler,stampede],[crown,stampede,antler,crown]]
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v))
 export class BossEncounter {
   readonly name:string
@@ -55,23 +61,34 @@ export class BossEncounter {
     const lane=Math.min(2,Math.floor(this.x/200))
     // Select a reachable neighbouring lane; never mark all lanes dangerous.
     this.safeLane=lane===0?1:lane===2?1:this.attempt%2===0?0:2
-    this.side=this.attempt%2===0?1:-1
+    this.side=this.attempt%2===0?-1:1
     this.hit=false
     this.state='telegraph';this.time=0;this.cue='warn'
   }
   // x is the center; y is the lower edge, measured upward from ground.
   zones(warning=false):Zone[]{
     if(this.state!==(warning?'telegraph':'active'))return []
-    const p=this.pattern
-    if(p.attack==='root')return [{x:this.target,y:0,w:132,h:170}]
-    if(p.attack==='storm'){
-      return [0,1,2].filter(i=>i!==this.safeLane).map(i=>({x:100+i*200,y:0,w:200,h:220}))
+    const u=warning?0:clamp(this.time/this.pattern.active,0,1)
+    switch(this.attack){
+      case 'pinion': {
+        const left=Math.max(32,this.target-26),right=Math.min(568,this.target+26)
+        // Two feathers drop into the locked mark, a beat apart.
+        return [left,right].map((x,i)=>({x,y:warning?0:260*(1-Math.min(1,Math.max(0,u*1.8-i*.24))**2),w:36,h:warning?210:78}))
+      }
+      case 'antler':
+        return [{x:this.target,y:0,w:108,h:warning?166:166*Math.min(1,u*5+.04)}]
+      case 'crown':
+        return [0,1,2].filter(i=>i!==this.safeLane).map(i=>({
+          x:100+i*200,y:warning?0:225*(1-Math.min(1,u*2.8)**2),w:200,h:220
+        }))
+      case 'sickle':case 'echo':case 'stampede': {
+        const back=this.attack==='echo'&&u>.5
+        const travel=this.attack==='echo'?(back?2-2*u:2*u):u
+        const x=this.side===1?-32+664*travel:632-664*travel
+        const y=this.attack==='stampede'?0:5+13*Math.sin(Math.PI*travel)
+        return [{x:warning?(this.side===1?25:575):x,y,w:this.attack==='stampede'?56:45,h:this.attack==='stampede'?34:25}]
+      }
     }
-    const w=p.attack==='wave'?46:36,h=p.attack==='wave'?26:24,y=p.attack==='wave'?0:29
-    const origin=this.side===1?-w/2:ARENA_WIDTH+w/2
-    const speed=(ARENA_WIDTH+w)/p.active
-    const x=warning?origin+this.side*w:origin+this.side*this.time*speed
-    return [{x,y,w,h}]
   }
   tick(dt:number,axis:number,feet:number):boolean{
     if(this.state==='done')return false

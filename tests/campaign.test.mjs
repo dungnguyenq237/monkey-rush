@@ -9,11 +9,12 @@ function dodge(run){
   const b=run.boss
   let target=300
   if(b.state==='telegraph'||b.state==='active'){
-    if(b.attack==='root')target=b.target<300?Math.min(550,b.target+105):Math.max(50,b.target-105)
-    else if(b.attack==='storm')target=b.safeLane*200+100
+    if(b.attack==='pinion'||b.attack==='antler')target=b.target<300?Math.min(550,b.target+105):Math.max(50,b.target-105)
+    else if(b.attack==='crown')target=b.safeLane*200+100
     else if(b.state==='active'){
       const z=b.zones()[0]
-      const toward=b.side===1?b.x-z.x:z.x-b.x
+      const direction=b.attack==='echo'&&b.time>b.pattern.active/2?-b.side:b.side
+      const toward=(b.x-z.x)*direction
       if(toward>=0&&toward<105&&run.grounded)run.jump()
     }
   }

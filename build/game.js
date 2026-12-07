@@ -1,10 +1,14 @@
 // Double-jump impulse, variable gravity, distance scale and speed ramp adapted from
 // nexu-io/opengame, Lantern Hop. See licenses/OpenGame-Apache-2.0.txt.
 import { targetFor, worlds } from './worlds.js';
+import { BossEncounter } from './boss.js';
 export class Run {
     constructor(stage, endless = false, seed = (stage + 1) * 3413) {
         this.stage = stage;
         this.endless = endless;
+        this.boss = null;
+        this.miniCleared = false;
+        this.moveAxis = 0;
         this.distance = 0;
         this.height = 0;
         this.velocity = 0;
@@ -64,7 +68,7 @@ export class Run {
         this.items = this.items.filter(i => i.x > this.distance - 500);
     }
     jump() {
-        if (this.outcome !== 'running' || this.jumps >= 2)
+        if (this.outcome !== 'running' || this.jumps >= 2 || this.boss && !this.boss.canMove)
             return;
         this.lastJump = this.clock;
         this.velocity = this.superJump > 0 ? 548 : 455;
@@ -74,10 +78,79 @@ export class Run {
         this.onSound(this.jumps === 2 ? 'double' : 'jump');
     }
     lose(reason) { this.outcome = 'lost'; this.reason = reason; this.onSound('hit'); }
+    beginBoss(kind) {
+        this.boss = new BossEncounter(kind);
+        this.height = 0;
+        this.velocity = 0;
+        this.jumps = 0;
+        this.grounded = true;
+        this.hold = false;
+        this.landing = 0;
+        // Preserve the actual collected shield; no runner power makes a boss attack harmless.
+        this.grace = 0;
+        this.rage = 0;
+        this.magnet = 0;
+        this.superJump = 0;
+        this.onSound('phase');
+    }
+    tickBoss(dt, boss) {
+        if (boss.canMove) {
+            this.velocity -= (this.hold && this.velocity > 0 ? 1000 : 1500) * dt;
+            this.height += this.velocity * dt;
+            if (this.height <= 0) {
+                if (!this.grounded) {
+                    this.onSound('land');
+                    this.landing = .1;
+                    this.lastLanding = this.clock;
+                }
+                this.height = 0;
+                this.velocity = 0;
+                this.jumps = 0;
+                this.grounded = true;
+            }
+        }
+        const struck = boss.tick(dt, this.moveAxis, this.height);
+        if (boss.cue)
+            this.onSound(boss.cue);
+        if (struck && this.grace <= 0) {
+            if (this.shield)
+                this.shield = false;
+            else
+                boss.hp--;
+            this.grace = .9;
+            this.onSound('hit');
+            if (boss.hp <= 0) {
+                this.lose('Bạn đã bị ' + boss.name + ' đánh bại.');
+                return;
+            }
+        }
+        if (boss.state === 'done') {
+            if (boss.kind === 'mini') {
+                this.miniCleared = true;
+                this.boss = null;
+                this.height = 0;
+                this.velocity = 0;
+                this.jumps = 0;
+                this.grounded = true;
+                this.hold = false;
+                this.grace = 1.2;
+            }
+            else {
+                this.outcome = 'clear';
+                this.onSound('win');
+            }
+        }
+    }
     tick(dt) {
         if (this.outcome !== 'running')
             return;
         this.clock += dt;
+        if (this.boss) {
+            this.grace = Math.max(0, this.grace - dt);
+            this.landing = Math.max(0, this.landing - dt);
+            this.tickBoss(dt, this.boss);
+            return;
+        }
         this.speed = Math.min(this.endless ? 438 : 365, this.speed + dt * 1.8);
         this.distance += this.speed * dt;
         this.extend();
@@ -154,7 +227,22 @@ export class Run {
                 this.onSound('power');
             }
         }
-        if (!this.endless && this.meters >= this.target) {
+        if (!this.endless && this.stage === 0) {
+            if (!this.miniCleared && this.distance >= this.target * 12 * .45) {
+                const safe = this.ground.some(g => this.distance >= g.start + 45 && this.distance <= g.end - 165) && !this.hazards.some(h => !h.hit && Math.abs(h.x - this.distance) < 150);
+                if (safe) {
+                    this.beginBoss('mini');
+                    return;
+                }
+            }
+            if (this.meters >= this.target) {
+                // Preserve exact campaign distance, even if the mini boss was delayed.
+                this.distance = this.target * 12;
+                this.beginBoss(this.miniCleared ? 'main' : 'mini');
+                return;
+            }
+        }
+        else if (!this.endless && this.meters >= this.target) {
             this.outcome = 'clear';
             this.onSound('win');
         }

@@ -2,7 +2,7 @@ import { Run, type Sound } from './game.js'
 import { ATTACK_NAMES } from './boss.js'
 import { Renderer } from './renderer.js'
 import { persist, readSave, lastRunner } from './save.js'
-import { asset, pad, worlds, targetFor } from './worlds.js'
+import { asset, landscape, pad, worlds, targetFor } from './worlds.js'
 
 function el<T extends HTMLElement=HTMLElement>(id:string){const node=document.getElementById(id);if(!node)throw Error('Missing element '+id);return node as T}
 const icon=(name:string)=>'<svg aria-hidden="true"><use href="#i-'+name+'"/></svg>'
@@ -28,11 +28,20 @@ function tone(freq:number,duration:number,type:OscillatorType,volume:number,end:
   o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+duration+.01)
 }
 const sounds:Record<Sound,readonly [number,number,OscillatorType,number,number]>={jump:[460,.12,'triangle',.045,740],double:[660,.13,'triangle',.045,900],fruit:[760,.09,'sine',.045,1080],power:[420,.25,'triangle',.055,1250],land:[170,.04,'sine',.02,100],hit:[160,.24,'triangle',.075,44],win:[390,.45,'sine',.065,1200],warn:[520,.16,'triangle',.055,690],attack:[115,.27,'sawtooth',.035,55],phase:[210,.6,'triangle',.05,720],bossWin:[330,.7,'sine',.06,1320]}
-function playSound(s:Sound){tone(...sounds[s])}
+function playSound(s:Sound){
+  const boss=run?.boss
+  if(s==='attack'&&boss){
+    const light=boss.kind==='mini'
+    tone(light?940:90,light?.17:.38,light?'triangle':'sawtooth',.045,light?240:38)
+    if(boss.attack==='crown'||boss.attack==='echo')tone(light?1220:370,.48,'sine',.035,light?620:95)
+    return
+  }
+  tone(...sounds[s])
+}
 function setSound(){el('sound').innerHTML=icon(save.muted?'muted':'sound');el('sound').setAttribute('aria-label',save.muted?'Bật âm thanh':'Tắt âm thanh')}
 function refresh(){
   const scene=document.querySelector<HTMLElement>('.scene')!
-  scene.style.backgroundImage='url('+asset('scene-'+stage)+')'
+  scene.style.backgroundImage='url('+landscape(stage)+')'
   el('placeNo').textContent='VÙNG ĐẤT '+pad(stage+1)
   el('placeName').textContent=worlds[stage].name
   el('mapCount').textContent=(Math.min(11,save.cleared+1))+' / 11 đã mở'
@@ -48,7 +57,7 @@ function show(label:string,title:string,content:string,buttons:string,canClose=t
 const btn=(act:string,label:string,primary=false)=>`<button class="${primary?'primary':'secondary'}" data-act="${act}">${label}</button>`
 function mapDetail(i:number){
   const w=worlds[i],locked=i>save.cleared
-  show('VÙNG ĐẤT '+pad(i+1)+' / 11',w.name,`<img class="map-preview" alt="" src="${asset('scene-'+i)}"><p>${w.clue}</p><p><b>${targetFor(i)} m</b> · ${w.weather} · ${w.runner}</p>${locked?'<p>Hoàn thành '+worlds[i-1].name+' để mở vùng đất này.</p>':''}`,locked?btn('close','Đã hiểu'):btn('start-'+i,'Chạy map này',true))
+  show('VÙNG ĐẤT '+pad(i+1)+' / 11',w.name,`<img class="map-preview" alt="" src="${landscape(i)}"><p>${w.clue}</p><p><b>${targetFor(i)} m</b> · ${w.weather} · ${w.runner}</p>${locked?'<p>Hoàn thành '+worlds[i-1].name+' để mở vùng đất này.</p>':''}`,locked?btn('close','Đã hiểu'):btn('start-'+i,'Chạy map này',true))
 }
 function roster(){
   show('BỘ SƯU TẬP', 'Nhân vật',`<p>Đang chọn <b>${worlds[save.selected].runner}</b> · ${lastRunner(save.cleared)+1}/11 nhân vật</p><div class="portrait-list">${worlds.map((w,i)=>`<button class="portrait ${save.selected===i?'chosen':''}" data-runner="${i}" ${i>lastRunner(save.cleared)?'disabled':''} aria-pressed="${save.selected===i}"><img src="${asset('face-'+i)}" alt="" loading="lazy"><strong>${w.runner}</strong><small>${i>lastRunner(save.cleared)?'Thắng map '+pad(i+1):i===save.selected?'Đang chọn':'Chọn nhân vật'}</small></button>`).join('')}</div>`,'')

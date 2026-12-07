@@ -1,7 +1,8 @@
 import { Run } from './game.js';
+import { ATTACK_NAMES } from './boss.js';
 import { Renderer } from './renderer.js';
 import { persist, readSave, lastRunner } from './save.js';
-import { asset, pad, worlds, targetFor } from './worlds.js';
+import { asset, landscape, pad, worlds, targetFor } from './worlds.js';
 function el(id) { const node = document.getElementById(id); if (!node)
     throw Error('Missing element ' + id); return node; }
 const icon = (name) => '<svg aria-hidden="true"><use href="#i-' + name + '"/></svg>';
@@ -9,6 +10,14 @@ const save = readSave(), modal = el('modal'), arena = el('arena'), home = el('ho
 const panel = el('panel'), cards = el('cards'), reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let stage = Math.min(10, save.cleared), run = null, renderer;
 let view = 'home', raf = 0, last = 0, acc = 0, hudAt = 0;
+const keys = new Set();
+const touch = new Set();
+function syncMovement() { if (run)
+    run.moveAxis = Number(keys.has('ArrowRight') || keys.has('KeyD') || touch.has('right')) - Number(keys.has('ArrowLeft') || keys.has('KeyA') || touch.has('left')); }
+function resetInput() { keys.clear(); touch.clear(); if (run) {
+    run.moveAxis = 0;
+    run.hold = false;
+} }
 let audio;
 function wakeSound() {
     if (save.muted)
@@ -35,12 +44,22 @@ function tone(freq, duration, type, volume, end) {
     o.start(t);
     o.stop(t + duration + .01);
 }
-const sounds = { jump: [460, .12, 'triangle', .045, 740], double: [660, .13, 'triangle', .045, 900], fruit: [760, .09, 'sine', .045, 1080], power: [420, .25, 'triangle', .055, 1250], land: [170, .04, 'sine', .02, 100], hit: [160, .24, 'triangle', .075, 44], win: [390, .45, 'sine', .065, 1200] };
-function playSound(s) { tone(...sounds[s]); }
+const sounds = { jump: [460, .12, 'triangle', .045, 740], double: [660, .13, 'triangle', .045, 900], fruit: [760, .09, 'sine', .045, 1080], power: [420, .25, 'triangle', .055, 1250], land: [170, .04, 'sine', .02, 100], hit: [160, .24, 'triangle', .075, 44], win: [390, .45, 'sine', .065, 1200], warn: [520, .16, 'triangle', .055, 690], attack: [115, .27, 'sawtooth', .035, 55], phase: [210, .6, 'triangle', .05, 720], bossWin: [330, .7, 'sine', .06, 1320] };
+function playSound(s) {
+    const boss = run?.boss;
+    if (s === 'attack' && boss) {
+        const light = boss.kind === 'mini';
+        tone(light ? 940 : 90, light ? .17 : .38, light ? 'triangle' : 'sawtooth', .045, light ? 240 : 38);
+        if (boss.attack === 'crown' || boss.attack === 'echo')
+            tone(light ? 1220 : 370, .48, 'sine', .035, light ? 620 : 95);
+        return;
+    }
+    tone(...sounds[s]);
+}
 function setSound() { el('sound').innerHTML = icon(save.muted ? 'muted' : 'sound'); el('sound').setAttribute('aria-label', save.muted ? 'Bật âm thanh' : 'Tắt âm thanh'); }
 function refresh() {
     const scene = document.querySelector('.scene');
-    scene.style.backgroundImage = 'url(' + asset('scene-' + stage) + ')';
+    scene.style.backgroundImage = 'url(' + landscape(stage) + ')';
     el('placeNo').textContent = 'VÙNG ĐẤT ' + pad(stage + 1);
     el('placeName').textContent = worlds[stage].name;
     el('mapCount').textContent = (Math.min(11, save.cleared + 1)) + ' / 11 đã mở';
@@ -59,18 +78,19 @@ function show(label, title, content, buttons, canClose = true) {
 const btn = (act, label, primary = false) => `<button class="${primary ? 'primary' : 'secondary'}" data-act="${act}">${label}</button>`;
 function mapDetail(i) {
     const w = worlds[i], locked = i > save.cleared;
-    show('VÙNG ĐẤT ' + pad(i + 1) + ' / 11', w.name, `<img class="map-preview" alt="" src="${asset('scene-' + i)}"><p>${w.clue}</p><p><b>${targetFor(i)} m</b> · ${w.weather} · ${w.runner}</p>${locked ? '<p>Hoàn thành ' + worlds[i - 1].name + ' để mở vùng đất này.</p>' : ''}`, locked ? btn('close', 'Đã hiểu') : btn('start-' + i, 'Chạy map này', true));
+    show('VÙNG ĐẤT ' + pad(i + 1) + ' / 11', w.name, `<img class="map-preview" alt="" src="${landscape(i)}"><p>${w.clue}</p><p><b>${targetFor(i)} m</b> · ${w.weather} · ${w.runner}</p>${locked ? '<p>Hoàn thành ' + worlds[i - 1].name + ' để mở vùng đất này.</p>' : ''}`, locked ? btn('close', 'Đã hiểu') : btn('start-' + i, 'Chạy map này', true));
 }
 function roster() {
     show('BỘ SƯU TẬP', 'Nhân vật', `<p>Đang chọn <b>${worlds[save.selected].runner}</b> · ${lastRunner(save.cleared) + 1}/11 nhân vật</p><div class="portrait-list">${worlds.map((w, i) => `<button class="portrait ${save.selected === i ? 'chosen' : ''}" data-runner="${i}" ${i > lastRunner(save.cleared) ? 'disabled' : ''} aria-pressed="${save.selected === i}"><img src="${asset('face-' + i)}" alt="" loading="lazy"><strong>${w.runner}</strong><small>${i > lastRunner(save.cleared) ? 'Thắng map ' + pad(i + 1) : i === save.selected ? 'Đang chọn' : 'Chọn nhân vật'}</small></button>`).join('')}</div>`, '');
 }
 function help() {
     const names = ['Chuối', 'Chuối vàng ×5', 'Cuồng nộ', 'Khiên một lần', 'Nam châm', 'Siêu nhảy'];
-    show('HƯỚNG DẪN', 'Cách chơi', `<ul><li>Chạm màn hình, <kbd>Space</kbd> hoặc <kbd>↑</kbd> để nhảy. Giữ để nhảy cao hơn.</li><li>Nhấn thêm một lần trên không để nhảy đôi. Nhấn <kbd>P</kbd> hoặc <kbd>Esc</kbd> để tạm dừng.</li><li>Về đích để mở map và nhân vật tiếp theo. Hoàn thành Thunder Peak để chạy vô tận.</li></ul><div class="help-props">${names.map((n, i) => '<span><i style="background-position:' + ((i + 5) % 4) * 100 / 3 + '% ' + Math.floor((i + 5) / 4) * 100 / 3 + '%"></i>' + n + '</span>').join('')}</div>`, btn('close', 'Đã hiểu', true));
+    show('HƯỚNG DẪN', 'Cách chơi', `<ul><li>Chạm màn hình, <kbd>Space</kbd> hoặc <kbd>↑</kbd> để nhảy. Giữ để nhảy cao hơn.</li><li>Nhấn thêm một lần trên không để nhảy đôi. Nhấn <kbd>P</kbd> hoặc <kbd>Esc</kbd> để tạm dừng.</li><li>Trong Jade Jungle, né đòn của hai boss bằng ←/→ (hoặc A/D) và Space. Bạn có 2 máu và giữ khiên đã nhặt. Né thành công mới làm boss mất sức.</li><li>Về đích để mở map và nhân vật tiếp theo. Hoàn thành Thunder Peak để chạy vô tận.</li></ul><div class="help-props">${names.map((n, i) => '<span><i style="background-position:' + ((i + 5) % 4) * 100 / 3 + '% ' + Math.floor((i + 5) / 4) * 100 / 3 + '%"></i>' + n + '</span>').join('')}</div>`, btn('close', 'Đã hiểu', true));
 }
 function menu() {
     close();
     cancelAnimationFrame(raf);
+    resetInput();
     view = 'home';
     if (run?.outcome === 'clear')
         stage = Math.min(10, stage + 1);
@@ -111,17 +131,18 @@ async function start(which, endless = false) {
     }
 }
 function resume() { if (!run)
-    return; close(); view = 'run'; last = 0; acc = 0; run.hold = false; field.focus({ preventScroll: true }); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); }
+    return; close(); view = 'run'; last = 0; acc = 0; resetInput(); field.focus({ preventScroll: true }); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); }
 function pause() {
     if (view !== 'run' || !run)
         return;
     view = 'paused';
-    run.hold = false;
+    resetInput();
     cancelAnimationFrame(raf);
     show('MAP ' + pad(stage + 1), 'Tạm dừng', `<p>${worlds[stage].name} · ${run.meters} m</p>`, btn('resume', 'Tiếp tục', true) + btn('home', 'Về hành trình'), false);
 }
 function finish(r) {
     view = 'result';
+    resetInput();
     const clear = r.outcome === 'clear', first = clear && save.cleared === stage;
     save.fruit += r.fruit;
     if (r.endless)
@@ -142,7 +163,16 @@ function hud() {
     el('fruitCount').textContent = String(run.fruit);
     el('hudPower').textContent = [run.shield ? 'Khiên' : '', run.rage > 0 ? 'Cuồng nộ ' + Math.ceil(run.rage) + 's' : '', run.magnet > 0 ? 'Nam châm ' + Math.ceil(run.magnet) + 's' : '', run.superJump > 0 ? 'Siêu nhảy ' + Math.ceil(run.superJump) + 's' : ''].filter(Boolean).join(' · ');
     el('meterFill').style.width = (run.endless ? 0 : Math.min(100, run.meters / run.target * 100)) + '%';
-    el('tutorial').hidden = run.clock > 5;
+    const boss = run.boss;
+    el('bossHud').hidden = !boss;
+    el('bossControls').hidden = !boss;
+    if (boss) {
+        el('bossName').textContent = (boss.kind === 'mini' ? 'MINI BOSS' : 'BOSS · ' + (boss.phase + 1) + '/' + boss.phaseCount) + ' · ' + boss.name;
+        el('bossHealth').style.width = (100 * (1 - boss.progressRatio)) + '%';
+        el('bossLives').textContent = '♥'.repeat(Math.max(0, boss.hp)) + '♡'.repeat(2 - Math.max(0, boss.hp)) + (run.shield ? '  ◈ Khiên' : '');
+        el('bossStatus').textContent = boss.state === 'intro' ? 'Chuẩn bị!' : boss.state === 'phase' ? 'GIAI ĐOẠN ' + (boss.phase + 1) : boss.state === 'victory' || boss.state === 'done' ? 'CHIẾN THẮNG' : boss.state === 'telegraph' || boss.state === 'active' ? ATTACK_NAMES[boss.attack] : boss.hit ? 'Thử lại đòn này' : 'Né thành công!';
+    }
+    el('tutorial').hidden = !!boss || run.clock > 5;
 }
 function frame(now) {
     if (view !== 'run' || !run || !renderer)
@@ -223,7 +253,26 @@ field.addEventListener('pointerdown', e => { if (view === 'run' && e.isPrimary &
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'])
     field.addEventListener(ev, () => { if (run)
         run.hold = false; });
+const moveKeys = new Set(['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD']);
+for (const button of Array.from(el('bossControls').querySelectorAll('button'))) {
+    const action = button.dataset.move;
+    button.addEventListener('pointerdown', e => { if (view !== 'run' || !run?.boss)
+        return; e.preventDefault(); button.setPointerCapture(e.pointerId); if (action === 'jump')
+        run.jump();
+    else {
+        touch.add(action);
+        syncMovement();
+    } });
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'])
+        button.addEventListener(event, () => { touch.delete(action); if (run && action === 'jump')
+            run.hold = false; syncMovement(); });
+}
 document.addEventListener('keydown', e => {
+    if (view === 'run' && moveKeys.has(e.code)) {
+        e.preventDefault();
+        keys.add(e.code);
+        syncMovement();
+    }
     if (view === 'run' && (e.code === 'Space' || e.code === 'ArrowUp')) {
         e.preventDefault();
         if (!e.repeat)
@@ -238,7 +287,10 @@ document.addEventListener('keydown', e => {
         resume();
     }
 });
-document.addEventListener('keyup', e => { if (run && (e.code === 'Space' || e.code === 'ArrowUp'))
+document.addEventListener('keyup', e => { if (moveKeys.has(e.code)) {
+    keys.delete(e.code);
+    syncMovement();
+} if (run && (e.code === 'Space' || e.code === 'ArrowUp'))
     run.hold = false; });
 document.addEventListener('visibilitychange', () => { if (document.hidden)
     pause(); });

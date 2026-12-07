@@ -24,3 +24,9 @@ The double jump, hold-sensitive gravity, acceleration, distance scale and audio 
 
 The supplied progression board and ten approved character sheets are the source for the runner poses, props and map thumbnails. The hero art, Wanderer movement poses and eleven panoramic environments are generated for this game. The first unlock uses the revised Amber Dune Sentinel sheet. Fonts are Barlow Condensed and DM Sans. Their licenses are in `licenses/`.
 
+
+## Jade Jungle
+
+The first expedition ends in two dodge arenas. Phi Vũ locks a target before dropping paired feathers and throws a crescent that returns. Bích Lân raises antlers, sends ground crests across the arena and closes two of three lanes in its final crown attack. Move with Left/Right or A/D, jump with Space, or use the touch buttons. Each encounter starts with two hearts and carries the collected shield. Clean dodges exhaust the guardian.
+
+The arena effects use the warning, release, impact and afterimage timing studied in [Pixel VFX Codex](https://github.com/888wing/pixel-vfx-codex/tree/7636ee6). The sprite atlases and WebGL implementation are original to Monkey Rush.

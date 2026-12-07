@@ -50,3 +50,25 @@ test('non-Jade maps and endless do not receive the new encounters',()=>{
   const e=new Run(0,true);e.distance=e.target*12;e.tick(dt)
   assert.equal(e.boss,null)
 })
+test('the return blade crosses the same place twice in opposite directions',()=>{
+  const b=new BossEncounter('mini');b.progress=2;b.state='active'
+  const at=fraction=>{b.time=b.pattern.active*fraction;return b.zones()[0]}
+  assert.ok(Math.abs(at(.25).x-at(.75).x)<1e-8)
+  assert.ok((at(.3).x-at(.2).x)*(at(.8).x-at(.7).x)<0)
+})
+test('paired pinions fall in sequence onto the original locked mark',()=>{
+  const b=new BossEncounter('mini');b.progress=1;b.target=220;b.state='telegraph'
+  const marks=b.zones(true).map(z=>z.x)
+  b.x=513;b.state='active';b.time=b.pattern.active*.45
+  const falling=b.zones()
+  assert.deepEqual(falling.map(z=>z.x),marks)
+  assert.ok(falling[0].y<falling[1].y)
+})
+test('crown leaves the telegraphed lane open throughout its descent',()=>{
+  const b=new BossEncounter('main');b.phase=2;b.progress=0;b.state='telegraph'
+  const safeX=b.safeLane*200+100
+  const clear=zones=>zones.every(z=>Math.abs(z.x-safeX)>z.w/2+13)
+  assert.ok(clear(b.zones(true)))
+  b.state='active'
+  for(let t=0;t<b.pattern.active;t+=1/120){b.time=t;assert.ok(clear(b.zones()))}
+})

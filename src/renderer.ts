@@ -1,10 +1,12 @@
-import { jungleAtlas, jungleLife, waterfalls } from './jade.js'
+import { jungleAtlas, jungleLife } from './jade.js'
+import { effectAtlas } from './jade-fx.js'
+import { visibleChunks, variation } from './parallax.js'
 import { Run } from './game.js'
 import { ARENA_WIDTH, type BossEncounter } from './boss.js'
 import { asset, worlds } from './worlds.js'
 type Texture={id:WebGLTexture;w:number;h:number}
 const vert=`attribute vec2 p,uv;attribute vec4 tint;uniform vec2 size;varying vec2 v;varying vec4 c;void main(){gl_Position=vec4(p/size*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);v=uv;c=tint;}`
-const frag=`precision mediump float;varying vec2 v;varying vec4 c;uniform sampler2D tex;void main(){gl_FragColor=texture2D(tex,v)*c;}`
+const frag=`precision highp float;varying vec2 v;varying vec4 c;uniform sampler2D tex;void main(){gl_FragColor=texture2D(tex,v)*c;}`
 function program(gl:WebGLRenderingContext){
   const p=gl.createProgram()!
   for(const [type,src] of [[gl.VERTEX_SHADER,vert],[gl.FRAGMENT_SHADER,frag]] as const){
@@ -51,6 +53,12 @@ export class Renderer{
   private props!:Texture
   private jungle?:Texture
   private strideSheet?:Texture
+  private actions?:Texture
+  private depth?:Texture
+  private court?:Texture
+  private sanctum?:Texture
+  private jadeProps?:Texture
+  private fx?:Texture
   private guardians?:Texture
   private jade=false
   private resolution=1
@@ -97,11 +105,13 @@ export class Renderer{
     this.resolution=1;this.frameCount=0;this.slowFrames=0
     if(this.jade){
       this.jungle??=this.upload(jungleAtlas())
-      this.guardians??=this.upload(guardianAtlas())
-      if(runner===0)this.strideSheet??=await this.load('jade-stride')
+      this.fx??=this.upload(effectAtlas())
+      ;[this.guardians,this.depth,this.court,this.sanctum,this.strideSheet,this.actions,this.jadeProps]=await Promise.all(
+        ['jade-guardians','jade-depth','jade-court','jade-sanctum','jade-stride','jade-actions','jade-props'].map(name=>this.load(name))
+      )
     }
-    ;[this.bg,this.actor,this.props]=await Promise.all([this.load('scene-'+stage),this.load('runner-'+runner),this.load('props')])
-    if(!this.terrain.has(stage))this.terrain.set(stage,this.upload(paintGround(stage)))
+    ;[this.bg,this.actor,this.props]=await Promise.all([this.load(this.jade?'jade-valley':'scene-'+stage),this.load('runner-'+runner),this.load('props')])
+    if(!this.terrain.has(stage))this.terrain.set(stage,this.jade?await this.load('jade-road'):this.upload(paintGround(stage)))
     this.land=this.terrain.get(stage)!
     this.resize()
   }
@@ -119,7 +129,7 @@ export class Renderer{
   resize(){
     const {clientWidth:w,clientHeight:h}=this.canvas
     if(!w||!h)return
-    const scale=Math.min(1.6,window.devicePixelRatio||1,(this.jade?1280:1650)/Math.max(w,h))*this.resolution
+    const scale=Math.min(1.6,window.devicePixelRatio||1,(this.jade?1920:1650)/Math.max(w,h))*this.resolution
     this.canvas.width=Math.round(w*scale);this.canvas.height=Math.round(h*scale)
     this.width=Math.max(610,Math.min(1250,540*w/h));this.height=this.width*h/w
     this.gl.viewport(0,0,this.canvas.width,this.canvas.height)
@@ -144,7 +154,7 @@ export class Renderer{
   }
   // Deform a small grid anchored at the hips. Opposite sides of the stride
   // advance and recoil out of phase, while the head and gear stay readable.
-  private animatedStride(x:number,y:number,size:number,phase:number,alpha:number){
+  private animatedStride(x:number,y:number,size:number,phase:number,alpha:number,facing=1){
     const rows=6,cols=6,count=rows*cols*48
     if(this.current!==this.actor||this.used+count>this.data.length){this.flush();this.current=this.actor}
     const swing=Math.sin(phase),lift=Math.cos(phase)
@@ -152,21 +162,37 @@ export class Renderer{
       const u=(col+(corner&1))/cols,v=(row+(corner>>1))/rows
       const weight=Math.max(0,(v-.43)/.57),side=Math.tanh((u-.51)*7)
       const d=this.data
-      d[this.used++]=x+size*(u+.12*weight*side*swing+.015*(1-v)*lift)
+      const offset=u+.12*weight*side*swing+.015*(1-v)*lift
+      d[this.used++]=x+size*(facing===1?offset:1-offset)
       d[this.used++]=y+size*(v-.06*weight*Math.max(0,side*lift))
       d[this.used++]=.25+u*.25;d[this.used++]=v
       d[this.used++]=1;d[this.used++]=1;d[this.used++]=1;d[this.used++]=alpha
     }
   }
   private prop(id:number,x:number,y:number,size:number,alpha=1,shade=1){
+    if(this.jade&&id<12){
+      this.quad(this.jadeProps!,x-size/2,y-size,size,size,(id%4)/4,Math.floor(id/4)/3,.25,1/3,shade,shade,shade,alpha)
+      return
+    }
     this.quad(this.props,x-size/2,y-size,size,size,(id%4)/4,Math.floor(id/4)/4,.25,.25,shade,shade,shade,alpha)
   }
   private jadeActor(run:Run,runner:number,x:number,foot:number,reduced:boolean){
-    const size=runner===0?104:105
+    const size=runner===0?110:105
     const cycle=(run.boss?.travel??run.distance)/113
     const facing=run.boss?.facing??1
     const phase=cycle*2*Math.PI
     const alpha=run.grace>0&&Math.sin(run.clock*38)>0?.55:1
+    const resting=run.boss&&Math.abs(run.boss.vx)<5
+    if(runner===0&&(!run.grounded||run.landing>0||resting||run.boss&&run.grace>.68)){
+      const jumpAge=run.clock-run.lastJump
+      const pose=run.boss&&run.grace>.68?7:run.landing>.045?6:run.landing>0?1:run.grounded?0:
+        run.jumps===2&&jumpAge<.35?4:run.velocity>155?2:run.velocity> -115?3:5
+      const stretch=reduced?1:run.grounded?1+Math.sin(run.clock*3)*.013:1+.035*Math.min(1,Math.abs(run.velocity)/450)
+      const h=size*stretch,w=size/stretch
+      const rotate=pose===4&&!reduced?facing*Math.PI*2*Math.min(1,jumpAge/.35):0
+      this.quad(this.actions!,x-w/2,foot-h+2,w,h,(pose%4+(facing===-1?1:0))/4,Math.floor(pose/4)/2,facing/4,.5,1,1,1,alpha,0,rotate)
+      return
+    }
     if(run.grounded&&run.landing===0){
       if(run.boss&&Math.abs(run.boss.vx)<5){
         const bob=reduced?0:Math.sin(run.clock*3)*1.5
@@ -174,8 +200,8 @@ export class Renderer{
       }
       if(runner===0){
         const frame=Math.floor(cycle*32)%32
-        this.quad(this.strideSheet!,x-size*.5,foot-size*.93,size,size,(frame%8+(facing===-1?1:0))/8,Math.floor(frame/8)/4,facing/8,1/4,1,1,1,alpha)
-      }else this.animatedStride(x-size*.5,foot-size+2,size,reduced?0:phase,alpha)
+        this.quad(this.strideSheet!,x-size*.5,foot-size+.8+Math.abs(Math.sin(phase))*2.2,size,size,(frame%8+(facing===-1?1:0))/8,Math.floor(frame/8)/4,facing/8,1/4,1,1,1,alpha)
+      }else this.animatedStride(x-size*.5,foot-size+2,size,reduced?0:phase,alpha,facing)
       return
     }
     const landing=run.grounded?run.landing/.1:0
@@ -189,60 +215,162 @@ export class Renderer{
     const h=size*stretch,w=size/stretch
     this.quad(this.actor,x-w/2,foot-h+3,w,h,(landing>0?.75:.5)+(facing===-1?.25:0),0,.25*facing,1,1,1,1,alpha,0,angle)
   }
+  private layer(id:number,x:number,bottom:number,w:number,h:number,alpha=1,lean=0){
+    this.quad(this.depth!,x,bottom-h,w,h,(id%3)/3,Math.floor(id/3)/2,1/3,.5,1,1,1,alpha,lean)
+  }
+  private jadeDistance(camera:number,W:number,H:number,floor:number,t:number,reduced:boolean){
+    const tile=Math.max(W*1.55,H*this.bg.w/this.bg.h)
+    visibleChunks(camera,.08,tile,W,(_,x)=>{
+      if(x+tile<=0||x>=W)return
+      this.quad(this.bg,x,0,tile+.25,H)
+      if(!reduced)for(let i=0;i<8;i++){
+        const u=(t*.67+i*.138)%1
+        this.stamp(4,x+tile*(.688+.006*Math.sin(i*2)),H*(.504+.07*u),3,H*.026,Math.sin(Math.PI*u)*.65)
+      }
+    })
+    visibleChunks(camera,.05,670,W,(id,x)=>{
+      const drift=reduced?0:Math.sin(t*.13+id)*12
+      this.stamp(0,x+240+drift,H*(.13+variation(id,5)*.08),520,112,.58)
+    })
+    visibleChunks(camera,.21,540,W,(id,x)=>{
+      const drift=reduced?0:Math.sin(t*.27+id)*19
+      this.stamp(5,x+200+drift,floor*.69,470,32,.35)
+    })
+    visibleChunks(camera,.27,680,W,(id,x)=>{
+      const w=530+variation(id,17)*190
+      this.layer(0,x,floor+16,w,H*.43,.76)
+    })
+    visibleChunks(camera,.6,470,W,(id,x)=>{
+      const arch=variation(id,53)>.5
+      const height=Math.min(H*.61,248)+variation(id,109)*85
+      this.layer(arch?1:2,x-72,floor+7,height*(arch?1.24:1.02),height,1,reduced?0:Math.sin(t*1.2+id)*(arch?.3:3))
+    })
+  }
+  private overhead(camera:number,W:number,H:number,t:number,reduced:boolean){
+    visibleChunks(camera,1.3,484,W,(id,x)=>{
+      const height=Math.min(H*.33,172),size=height*2.4
+      this.layer(3,x-80,height*.42,size,height,1,reduced?0:Math.sin(t*1.4+id)*6)
+    })
+    visibleChunks(camera,1.6,976,W,(id,x)=>{
+      if(variation(id,33)<.24)return
+      // Hide both cut ends beyond the viewport. Fade as the trunk passes the runner.
+      const width=Math.min(145,W*.15)
+      const player=Math.min(W*.24,238)
+      const fade=Math.min(1,Math.abs(x+width*.5-player)/(width*2))
+      this.layer(4,x,H+55,width,H+110,.06+.78*fade*fade)
+    })
+  }
+  private arenaScene(b:BossEncounter,W:number,H:number,floor:number,t:number,reduced:boolean){
+    const tex=b.kind==='mini'?this.court!:this.sanctum!
+    const h=Math.max(H,W*tex.h/tex.w),w=h*tex.w/tex.h
+    const y=floor-h*.674,x=(W-w)/2
+    const blend=reduced||b.state!=='intro'?1:Math.min(1,b.time/.68)
+    this.quad(tex,x,y,w,h,0,0,1,1,1,1,1,blend)
+    if(reduced||blend<.6)return
+    for(let i=0;i<10;i++){
+      const u=(t*.55+i*.109)%1
+      const screenX=x+w*(b.kind==='mini'?.532:.516)+Math.sin(9*i)*w*.005
+      this.stamp(4,screenX,y+h*(.40+u*.12),3+2*u,14,Math.sin(u*Math.PI)*.58)
+    }
+    for(let i=0;i<13;i++){
+      const u=(t*(.18+i%3*.04)+i*.173)%1
+      const xx=W*variation(i,23)+Math.sin(t+i)*18
+      this.fxStamp(4,xx,floor*(.97-u*.61),4+u*3,4+u*3,Math.sin(u*Math.PI)*.8)
+    }
+  }
+  private fxStamp(id:number,x:number,y:number,w:number,h:number,alpha=1,angle=0){
+    this.quad(this.fx!,x-w/2,y-h/2,w,h,(id%3)/3,Math.floor(id/3)/2,1/3,.5,1,1,1,alpha,0,angle)
+  }
   private drawGuardian(b:BossEncounter,W:number,floor:number,t:number,reduced:boolean){
     const scale=W/ARENA_WIDTH,vertical=Math.min(1,scale)
-    const main=b.kind==='main',pulse=reduced?0:Math.sin(t*4),charge=b.state==='telegraph'?b.warningProgress:0
-    const size=Math.min(W*.46,main?260:220),x=W*.73
-    const opacity=b.state==='victory'?Math.max(0,1-b.time/1.35):1
-    this.quad(this.white,0,0,W,floor,0,0,1,1,.04,.14,.12,main?.16+b.phase*.07:.1)
-    const y=floor-size*.86+pulse*3
-    this.quad(this.guardians!,x-size/2,y,size,size,main?.5:0,0,.5,.5,1,1,1,opacity,0,pulse*.025)
-    // Separate animated limbs, glowing eyes and energy crown.
-    this.quad(this.guardians!,x-size*.51,y+size*.38,size*.45,size*.45,main?.5:0,.5,.25,.5,1,1,1,opacity,0,-.18-charge*.7+pulse*.08)
-    this.quad(this.guardians!,x+size*.16,y+size*.38,size*.45,size*.45,main?.5:0,.5,.25,.5,1,1,1,opacity,0,.18+charge*.7-pulse*.08)
-    if(!reduced)for(let i=0;i<8;i++){
-      const a=t*.7+i*Math.PI/4
-      this.stamp(5,x+Math.cos(a)*size*.45,y+size*.45+Math.sin(a)*size*.35,18+charge*24,18+charge*24,.25+charge*.35)
+    const main=b.kind==='main', warning=b.state==='telegraph', active=b.state==='active'
+    const charge=warning?b.warningProgress:0, u=active?b.time/b.pattern.active:0
+    const size=Math.min(W*.44,main?302:202)
+    const fade=b.state==='victory'?Math.max(0,1-b.time/1.35):b.state==='intro'?Math.min(1,b.time*2):1
+    const breath=reduced?0:Math.sin(t*(main?2.1:3.1))
+    const strike=reduced?0:Math.sin(Math.PI*Math.min(1,u*2))
+    const cx=W*.765-strike*size*(main?.09:.18),foot=floor+4
+    const pose=warning?1:active?2:0
+    const w=size*(1+strike*.045),h=size*(1+breath*.012-charge*.032)
+    this.fxStamp(3,cx,foot-3,size*.92,size*.14,fade*(.42+charge*.5))
+    this.quad(this.guardians!,cx-w/2,foot-h,w,h,pose/3,main?.5:0,1/3,.5,1,1,1,fade,breath*1.6)
+    if(main&&b.phase>0){
+      this.fxStamp(3,cx,foot-size*.72,size*(.46+.07*b.phase),size*(.46+.07*b.phase),.52*fade,reduced?0:t*.36)
     }
-    const warning=b.state==='telegraph'
-    for(const z of b.zones(warning)){
-      const zx=(z.x-z.w/2)*scale,zw=z.w*scale,zy=floor-(z.y+z.h)*vertical,zh=z.h*vertical
-      if(warning){
-        this.quad(this.white,zx,floor-7,zw,7,0,0,1,1,1,.25,.12,.85)
-        this.quad(this.white,zx,zy,zw,zh,0,0,1,1,1,.2,.08,.12+charge*.18)
-      }else{
-        const root=b.attack==='root'||b.attack==='storm'
-        this.quad(this.white,zx,zy,zw,zh,0,0,1,1,root?.3:.95,root?.95:.61,.21,.47)
-        this.quad(this.guardians!,zx,zy,zw,zh,.75,.5,.25,.5,1,1,1,.95)
+    if(warning){
+      this.fxStamp(5,cx-size*.21,foot-size*.49,35+charge*48,35+charge*48,.35+charge*.35)
+      this.fxStamp(3,cx-size*.21,foot-size*.49,65-charge*28,65-charge*28,.85,reduced?0:t)
+    }
+    const mobile=b.attack==='echo'||b.attack==='sickle'||b.attack==='stampede'
+    if(mobile&&warning){
+      const height=b.attack==='stampede'?12:23
+      for(let i=0;i<18;i++){
+        const offset=(i+(reduced?0:(t*2)%1))*W/18
+        this.fxStamp(4,b.side===1?offset:W-offset,floor-height,11,3,.55)
       }
     }
-    if(b.attack==='storm'&&(warning||b.state==='active'))this.quad(this.white,b.safeLane*200*scale,floor-5,200*scale,5,0,0,1,1,.5,1,.55,.8)
+    for(const z of b.zones(warning)){
+      const cx=z.x*scale,w=z.w*scale,h=z.h*vertical,bottom=floor-z.y*vertical
+      if(warning){
+        this.fxStamp(3,cx,floor-3,w+3,14,.8)
+        if(!mobile){
+          this.quad(this.white,cx-w/2,floor-h,w,h,0,0,1,1,1,.38,.14,.10+.06*charge)
+          for(const edge of [-1,1])this.quad(this.white,cx+edge*w/2-1,floor-h,2,h,0,0,1,1,1,.74,.33,.66)
+        }
+        continue
+      }
+      if(b.attack==='sickle'||b.attack==='echo'){
+        const dir=b.side*(b.attack==='echo'&&u>.5?-1:1)
+        for(let i=reduced?0:3;i>=0;i--)this.fxStamp(0,cx-i*dir*8,bottom-h/2,w*(i?.84:1.1)*dir,h*(i?.84:1.15),i?.23/i:1)
+      }else if(b.attack==='pinion'){
+        this.fxStamp(1,cx,bottom-h/2,w,h)
+      }else{
+        const count=b.attack==='crown'?5:1
+        for(let i=0;i<count;i++){
+          const x=cx-w/2+(i+.5)*w/count
+          this.fxStamp(b.attack==='crown'?1:2,x,bottom-h/2,w/count+2,h,1)
+        }
+      }
+      if(!reduced&&z.y<8)this.fxStamp(4,cx,bottom-2,w*.93,10+5*Math.sin(t*18),.83)
+    }
+    if(b.attack==='crown'&&(warning||active)){
+      const x=(b.safeLane*200+100)*scale
+      this.fxStamp(3,x,floor-3,176*scale,18,.85)
+    }
+    if(!reduced&&b.state==='recovery'){
+      const a=Math.max(0,1-b.time/b.pattern.recovery)
+      this.fxStamp(3,b.target*scale,floor-2,45+(1-a)*85,8+(1-a)*9,a*.55)
+    }
   }
   draw(run:Run,runner:number,reduced:boolean){
     const W=this.width,H=this.height,pos=run.distance,clock=run.clock
     const boss=run.boss,arenaScale=W/ARENA_WIDTH
-    const playerX=boss?boss.x*arenaScale:Math.min(W*.24,238),floor=H*(W/H<1?.69:.775)
-    const tileW=Math.max(W*.89,H*this.bg.w/this.bg.h)
-    const shift=reduced?0:pos*.115,first=Math.floor(shift/tileW)
-    for(let i=first;i<=first+2;i++)this.quad(this.bg,i*tileW-shift,0,tileW+.2,H,i%2?1:0,0,i%2?-1:1)
-    this.quad(this.white,0,0,W,H,0,0,1,1,.08,.12,.14,.1)
-    // Distant landmarks, a play surface, and near-camera particles scroll independently.
+    const playerX=boss?boss.x*arenaScale:Math.min(W*.24,238),floor=H*(boss?.674:W/H<1?.69:.775)
     const scenery=[11,11,14,13,14,13,15,12,14,13,14][run.stage]
-    const travel=pos*.39
-    for(let i=Math.floor(travel/470)-1;i<=(travel+W)/470+1;i++){
-      const size=90+Math.abs(i*41)%63
-      this.prop(scenery,i*470-travel+114,floor-10,size,.62,.77)
-    }
-    if(this.jade&&!reduced){
-      for(let i=first;i<=first+1;i++)waterfalls(this.stamp,i*tileW-shift,tileW,H,!!(i%2),clock)
-      jungleLife(this.stamp,W,H,floor,pos,clock,false)
+    if(this.jade){
+      if(boss){
+        if(boss.state==='intro'&&boss.time<.68&&!reduced){
+          const u=boss.time/.68
+          this.jadeDistance(pos+52*(1-(1-u)**3),W,H,H*(W/H<1?.69:.775),clock,false)
+        }
+        this.arenaScene(boss,W,H,floor,clock,reduced)
+      }
+      else this.jadeDistance(reduced?0:pos,W,H,floor,clock,reduced)
+      if(!reduced)jungleLife(this.stamp,W,H,floor,pos,clock,false)
+    }else{
+      const tileW=Math.max(W*.89,H*this.bg.w/this.bg.h)
+      const shift=reduced?0:pos*.115,first=Math.floor(shift/tileW)
+      for(let i=first;i<=first+2;i++)this.quad(this.bg,i*tileW-shift,0,tileW+.2,H,i%2?1:0,0,i%2?-1:1)
+      this.quad(this.white,0,0,W,H,0,0,1,1,.08,.12,.14,.1)
+      // Distant landmarks, a play surface, and near-camera particles scroll independently.
+      const travel=pos*.39
+      for(let i=Math.floor(travel/470)-1;i<=(travel+W)/470+1;i++){
+        const size=90+Math.abs(i*41)%63
+        this.prop(scenery,i*470-travel+114,floor-10,size,.62,.77)
+      }
     }
     const left=pos-playerX
-    if(boss){
-      for(let x=0;x<W;x+=180)this.quad(this.land,x,floor,180,Math.min(150,H-floor))
-      if(H-floor>150)this.quad(this.white,0,floor+149,W,H-floor-148,0,0,1,1,.065,.12,.15,1)
-      this.drawGuardian(boss,W,floor,clock,reduced)
-    }
+    if(boss)this.drawGuardian(boss,W,floor,clock,reduced)
     for(const ground of boss?[]:run.ground){
       const begin=Math.max(ground.start,left),end=Math.min(ground.end,left+W)
       if(end<=begin)continue
@@ -264,6 +392,9 @@ export class Renderer{
       this.prop(it.kind,x,floor-it.y+14+bob,it.kind<7?27:39)
     }
     const foot=floor-run.height*(boss?Math.min(1,arenaScale):1)
+    if(this.jade&&run.shield){
+      this.fxStamp(3,playerX,foot-40,83,89,reduced?.48:.42+.12*Math.sin(clock*3))
+    }
     if(run.shield||run.rage>0||run.superJump>0||run.magnet>0){
       const kind=run.shield?8:run.rage>0?7:run.magnet>0?9:10
       this.prop(kind,playerX-41,foot-55,22,.95)
@@ -302,7 +433,8 @@ export class Renderer{
     }
     if(this.jade&&!reduced)jungleLife(this.stamp,W,H,floor,pos,clock,true)
     const nearTravel=reduced?0:pos*1.24
-    for(let i=Math.floor(nearTravel/790)-1;i<=(nearTravel+W)/790+1;i++){
+    if(this.jade&&!boss)this.overhead(reduced?0:pos,W,H,clock,reduced)
+    if(!this.jade)for(let i=Math.floor(nearTravel/790)-1;i<=(nearTravel+W)/790+1;i++){
       const size=Math.min(130,(H-floor)*.8)
       this.prop(scenery,i*790-nearTravel+53,H+size*.27,size,.8,.46)
     }
@@ -310,43 +442,3 @@ export class Renderer{
   }
 }
 const corners=[0,1,2,2,1,3]
-
-
-function guardianAtlas(){
-  const c=document.createElement('canvas');c.width=1024;c.height=1024
-  const g=c.getContext('2d')!
-  function shape(points:number[][],fill:string,stroke='#102c2b',width=7){
-    g.beginPath();points.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fillStyle=fill;g.fill();g.strokeStyle=stroke;g.lineWidth=width;g.lineJoin='round';g.stroke()
-  }
-  function oval(x:number,y:number,rx:number,ry:number,fill:string,stroke='#102c2b'){
-    g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fillStyle=fill;g.fill();g.strokeStyle=stroke;g.lineWidth=6;g.stroke()
-  }
-  function cell(x:number,y:number,paint:()=>void){g.save();g.translate(x,y);paint();g.restore()}
-  cell(0,0,()=>{
-    // Banyan Sentinel: carved bark armour, moss mantle and amber eyes.
-    shape([[85,430],[98,248],[145,196],[125,97],[205,139],[256,53],[306,139],[387,91],[367,198],[420,254],[435,430],[335,477],[256,430],[180,477]],'#694936')
-    shape([[115,257],[180,180],[256,196],[333,180],[398,257],[362,383],[256,425],[148,383]],'#3e6750')
-    shape([[157,201],[190,112],[231,181],[256,86],[292,181],[337,112],[361,201],[256,240]],'#8cb75b')
-    shape([[164,265],[205,248],[256,269],[307,248],[348,265],[323,340],[256,365],[189,340]],'#b58b52')
-    oval(206,285,23,12,'#ffdc64');oval(306,285,23,12,'#ffdc64')
-    shape([[228,328],[256,305],[284,328],[256,352]],'#422e28')
-    for(let i=0;i<5;i++)shape([[135+i*58,376],[148+i*58,353],[168+i*58,376],[155+i*58,402]],'#a6c67a','#294b39',4)
-  })
-  cell(512,0,()=>{
-    // Jade Naga: serpentine temple guardian with golden crest and layered scales.
-    oval(256,421,191,69,'#24675d')
-    oval(285,365,127,79,'#429a7d')
-    shape([[145,369],[147,220],[89,174],[135,102],[211,139],[256,57],[301,139],[377,102],[423,174],[365,220],[365,369],[256,420]],'#237568')
-    shape([[110,169],[157,83],[193,138],[256,24],[319,138],[355,83],[402,169],[342,222],[256,188],[170,222]],'#e9c15c','#3f5039')
-    shape([[163,197],[205,162],[256,191],[307,162],[349,197],[333,285],[256,344],[179,285]],'#84c3a0')
-    shape([[184,212],[235,228],[211,249],[177,239]],'#f9ed81')
-    shape([[328,212],[277,228],[301,249],[335,239]],'#f9ed81')
-    shape([[206,278],[256,260],[306,278],[280,319],[231,319]],'#173d3b')
-    shape([[214,279],[230,300],[237,280],[275,280],[282,300],[298,279]],'#fff1bd','#173d3b',3)
-    for(let row=0;row<3;row++)for(let i=0;i<5;i++)oval(160+i*48+(row%2)*12,350+row*34,24,17,row%2?'#438d73':'#6ab99c','#245b50')
-  })
-  cell(0,512,()=>{shape([[48,45],[148,20],[203,112],[167,228],[75,288],[29,231],[49,158]],'#77533e');shape([[62,81],[145,56],[171,127],[123,185],[67,150]],'#92ba65');shape([[65,209],[99,187],[140,199],[163,243],[91,273]],'#b89157')})
-  cell(512,512,()=>{shape([[40,48],[126,20],[213,87],[174,182],[220,235],[155,286],[78,243],[101,154]],'#3c927a');shape([[56,79],[130,39],[188,88],[143,124],[101,108]],'#e0be61');shape([[90,193],[146,172],[190,222],[151,260]],'#82c7a3')})
-  cell(768,512,()=>{g.save();g.scale(.5,1);shape([[12,495],[28,205],[106,323],[155,37],[229,297],[299,110],[344,338],[452,188],[495,495]],'#bce86c','#287a5e',12);g.restore()})
-  return c
-}

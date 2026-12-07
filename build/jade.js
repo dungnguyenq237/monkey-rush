@@ -32,23 +32,14 @@ export function jungleAtlas() {
         g.restore();
     }
     cell(0, () => {
-        for (let frond = 0; frond < 7; frond++) {
-            const a = (frond - 3) * .37, length = 104 - Math.abs(frond - 3) * 14;
-            g.save();
-            g.translate(64, 127);
-            g.rotate(a);
-            g.strokeStyle = '#648043';
-            g.lineWidth = 2;
-            g.beginPath();
-            g.moveTo(0, 0);
-            g.quadraticCurveTo(0, -length * .65, 8, -length);
-            g.stroke();
-            for (let j = 1; j < 11; j++) {
-                const u = j / 11, h = length * u, b = 4 + Math.sin(u * Math.PI) * 19;
-                for (const side of [-1, 1])
-                    leaf(8 * u * u, -h, b, 5.5, side * (.98 - u * .4), '#537e42', '#234d3e');
-            }
-            g.restore();
+        for (let i = 0; i < 10; i++) {
+            const x = 15 + i * 10.3, y = 68 + Math.sin(i * 1.7) * 8, r = 12 + Math.sin(i * .32) * 9;
+            const cloud = g.createRadialGradient(x, y, 0, x, y, r);
+            cloud.addColorStop(0, 'rgba(255,248,221,.56)');
+            cloud.addColorStop(.62, 'rgba(245,249,234,.32)');
+            cloud.addColorStop(1, 'rgba(217,241,238,0)');
+            g.fillStyle = cloud;
+            g.fillRect(x - r, y - r, r * 2, r * 2);
         }
     });
     cell(1, () => {
@@ -89,28 +80,8 @@ export function jungleAtlas() {
     return canvas;
 }
 const wrap = (value, span) => ((value % span) + span) % span;
-export function waterfalls(stamp, x, w, h, mirror, time) {
-    const at = (u) => x + (mirror ? 1 - u : u) * w;
-    for (const [top, base, topY, baseY, width] of [[.952, .858, .23, .69, .037], [.665, .648, .538, .60, .016]]) {
-        for (let i = 0; i < 16; i++) {
-            const t = wrap(time * (.43 + (i % 4) * .055) + i * .619, 1);
-            const u = top + (base - top) * t * t + Math.sin(i * 7.84) * width * .5;
-            stamp(4, at(u), h * (topY + (baseY - topY) * t), w * .005, h * (baseY - topY) * .19, Math.sin(t * Math.PI) * .72);
-        }
-        for (let i = 0; i < 5; i++) {
-            const t = wrap(time * .54 + i * .2, 1);
-            stamp(5, at(base + (i - 2) * width * .28), h * (baseY - .032 * t), w * width * (.6 + t), h * .048 * (.6 + t), Math.sin(Math.PI * t) * .68);
-        }
-        const wave = wrap(time * .64, 1);
-        stamp(6, at(base), h * (baseY + .025), w * width * (1 + wave), h * .012 * (.3 + wave), .48 * (1 - wave));
-    }
-}
 export function jungleLife(stamp, w, h, floor, distance, t, front) {
     if (front) {
-        for (let i = -1; i <= Math.ceil(w / 310); i++) {
-            const x = i * 310 - wrap(distance * 1.15, 310);
-            stamp(0, x, h - 33, 145, 108, .95, Math.sin(t * 2.1 + i) * 8);
-        }
         for (let i = 0; i < 10; i++) {
             const y = wrap(t * (18 + i % 4) + i * 91, floor + 30), x = wrap(i * 173 + t * 19 - distance * .77 + Math.sin(t * 1.5 + i) * 22, w + 70) - 35;
             stamp(2, x, y, 5 + Math.abs(Math.cos(t * 3 + i)) * 10, 10, .76, Math.sin(t * 2 + i) * 9);
