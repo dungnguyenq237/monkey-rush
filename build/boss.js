@@ -127,13 +127,13 @@ export class BossEncounter {
                 this.cue = 'attack';
                 break;
             case 'active':
-                if (!this.hit) {
+                if (!this.hit)
                     this.completed++;
-                    this.progress++;
-                }
                 this.state = 'recovery';
                 break;
             case 'recovery':
+                if (!this.hit)
+                    this.progress++;
                 this.attempt++;
                 if (this.progress < this.phases[this.phase].length)
                     this.begin();

@@ -72,3 +72,13 @@ test('crown leaves the telegraphed lane open throughout its descent',()=>{
   b.state='active'
   for(let t=0;t<b.pattern.active;t+=1/120){b.time=t;assert.ok(clear(b.zones()))}
 })
+
+test('recovery belongs to the attack that just finished, including its duration',()=>{
+  const b=new BossEncounter('mini')
+  const first=b.pattern
+  until(b,()=>b.state==='recovery',()=>b.tick(dt,0,110))
+  assert.equal(b.pattern,first)
+  assert.equal(b.duration,first.recovery)
+  until(b,()=>b.state==='telegraph')
+  assert.equal(b.attack,'pinion')
+})

@@ -1,4 +1,6 @@
 import { jungleAtlas, jungleLife } from './jade.js'
+import { guardianMotion } from './guardian-motion.js'
+import { guardianSpells } from './guardian-spells.js'
 import { effectAtlas } from './jade-fx.js'
 import { visibleChunks, variation } from './parallax.js'
 import { Run } from './game.js'
@@ -59,6 +61,7 @@ export class Renderer{
   private sanctum?:Texture
   private jadeProps?:Texture
   private fx?:Texture
+  private spells?:Texture
   private guardians?:Texture
   private jade=false
   private resolution=1
@@ -106,8 +109,8 @@ export class Renderer{
     if(this.jade){
       this.jungle??=this.upload(jungleAtlas())
       this.fx??=this.upload(effectAtlas())
-      ;[this.guardians,this.depth,this.court,this.sanctum,this.strideSheet,this.actions,this.jadeProps]=await Promise.all(
-        ['jade-guardians','jade-depth','jade-court','jade-sanctum','jade-stride','jade-actions','jade-props'].map(name=>this.load(name))
+      ;[this.spells,this.guardians,this.depth,this.court,this.sanctum,this.strideSheet,this.actions,this.jadeProps]=await Promise.all(
+        ['jade-spells','jade-guardian-actions','jade-depth','jade-court','jade-sanctum','jade-stride','jade-actions','jade-props'].map(name=>this.load(name))
       )
     }
     ;[this.bg,this.actor,this.props]=await Promise.all([this.load(this.jade?'jade-valley':'scene-'+stage),this.load('runner-'+runner),this.load('props')])
@@ -265,7 +268,9 @@ export class Renderer{
     const h=Math.max(H,W*tex.h/tex.w),w=h*tex.w/tex.h
     const y=floor-h*.674,x=(W-w)/2
     const blend=reduced||b.state!=='intro'?1:Math.min(1,b.time/.68)
-    this.quad(tex,x,y,w,h,0,0,1,1,1,1,1,blend)
+    // Set the painted relief behind the silhouettes; keep the gold and ivory
+    // highlights of the combatants brighter than the shrine behind them.
+    this.quad(tex,x,y,w,h,0,0,1,1,b.kind==='main'?.57:.69,.72,.77,blend)
     if(reduced||blend<.6)return
     for(let i=0;i<10;i++){
       const u=(t*.55+i*.109)%1
@@ -281,66 +286,19 @@ export class Renderer{
   private fxStamp(id:number,x:number,y:number,w:number,h:number,alpha=1,angle=0){
     this.quad(this.fx!,x-w/2,y-h/2,w,h,(id%3)/3,Math.floor(id/3)/2,1/3,.5,1,1,1,alpha,0,angle)
   }
-  private drawGuardian(b:BossEncounter,W:number,floor:number,t:number,reduced:boolean){
-    const scale=W/ARENA_WIDTH,vertical=Math.min(1,scale)
-    const main=b.kind==='main', warning=b.state==='telegraph', active=b.state==='active'
-    const charge=warning?b.warningProgress:0, u=active?b.time/b.pattern.active:0
-    const size=Math.min(W*.44,main?302:202)
-    const fade=b.state==='victory'?Math.max(0,1-b.time/1.35):b.state==='intro'?Math.min(1,b.time*2):1
-    const breath=reduced?0:Math.sin(t*(main?2.1:3.1))
-    const strike=reduced?0:Math.sin(Math.PI*Math.min(1,u*2))
-    const cx=W*.765-strike*size*(main?.09:.18),foot=floor+4
-    const pose=warning?1:active?2:0
-    const w=size*(1+strike*.045),h=size*(1+breath*.012-charge*.032)
-    this.fxStamp(3,cx,foot-3,size*.92,size*.14,fade*(.42+charge*.5))
-    this.quad(this.guardians!,cx-w/2,foot-h,w,h,pose/3,main?.5:0,1/3,.5,1,1,1,fade,breath*1.6)
-    if(main&&b.phase>0){
-      this.fxStamp(3,cx,foot-size*.72,size*(.46+.07*b.phase),size*(.46+.07*b.phase),.52*fade,reduced?0:t*.36)
-    }
-    if(warning){
-      this.fxStamp(5,cx-size*.21,foot-size*.49,35+charge*48,35+charge*48,.35+charge*.35)
-      this.fxStamp(3,cx-size*.21,foot-size*.49,65-charge*28,65-charge*28,.85,reduced?0:t)
-    }
-    const mobile=b.attack==='echo'||b.attack==='sickle'||b.attack==='stampede'
-    if(mobile&&warning){
-      const height=b.attack==='stampede'?12:23
-      for(let i=0;i<18;i++){
-        const offset=(i+(reduced?0:(t*2)%1))*W/18
-        this.fxStamp(4,b.side===1?offset:W-offset,floor-height,11,3,.55)
-      }
-    }
-    for(const z of b.zones(warning)){
-      const cx=z.x*scale,w=z.w*scale,h=z.h*vertical,bottom=floor-z.y*vertical
-      if(warning){
-        this.fxStamp(3,cx,floor-3,w+3,14,.8)
-        if(!mobile){
-          this.quad(this.white,cx-w/2,floor-h,w,h,0,0,1,1,1,.38,.14,.10+.06*charge)
-          for(const edge of [-1,1])this.quad(this.white,cx+edge*w/2-1,floor-h,2,h,0,0,1,1,1,.74,.33,.66)
-        }
-        continue
-      }
-      if(b.attack==='sickle'||b.attack==='echo'){
-        const dir=b.side*(b.attack==='echo'&&u>.5?-1:1)
-        for(let i=reduced?0:3;i>=0;i--)this.fxStamp(0,cx-i*dir*8,bottom-h/2,w*(i?.84:1.1)*dir,h*(i?.84:1.15),i?.23/i:1)
-      }else if(b.attack==='pinion'){
-        this.fxStamp(1,cx,bottom-h/2,w,h)
-      }else{
-        const count=b.attack==='crown'?5:1
-        for(let i=0;i<count;i++){
-          const x=cx-w/2+(i+.5)*w/count
-          this.fxStamp(b.attack==='crown'?1:2,x,bottom-h/2,w/count+2,h,1)
-        }
-      }
-      if(!reduced&&z.y<8)this.fxStamp(4,cx,bottom-2,w*.93,10+5*Math.sin(t*18),.83)
-    }
-    if(b.attack==='crown'&&(warning||active)){
-      const x=(b.safeLane*200+100)*scale
-      this.fxStamp(3,x,floor-3,176*scale,18,.85)
-    }
-    if(!reduced&&b.state==='recovery'){
-      const a=Math.max(0,1-b.time/b.pattern.recovery)
-      this.fxStamp(3,b.target*scale,floor-2,45+(1-a)*85,8+(1-a)*9,a*.55)
-    }
+  private spellStamp=(id:number,x:number,y:number,w:number,h:number,alpha=1,angle=0,ink='natural')=>{
+    this.quad(this.spells!,x-w/2,y-h/2,w,h,(id%3)/3,Math.floor(id/3)/6,1/3,1/6,ink==='safe'?.45:1,ink==='danger'?.47:1,ink==='danger'?.38:1,alpha,0,angle)
+  }
+  private drawGuardian(b:BossEncounter,W:number,floor:number,reduced:boolean){
+    const main=b.kind==='main',size=Math.min(W*.43,main?292:213)
+    const body=guardianMotion(b,W,size,reduced)
+    const fade=b.state==='victory'?Math.min(1,(1-b.time/b.duration)*2):b.state==='intro'?Math.min(1,b.time*3):1
+    const shadow=size*(.76-.3*Math.min(.7,body.lift/size))
+    this.spellStamp(8,body.x,floor-2,shadow,shadow*.12,fade*.46)
+    const col=body.pose%3,row=Math.floor(body.pose/3)+(main?3:0)
+    const width=size*body.flip
+    this.quad(this.guardians!,body.x-width/2,floor-size+3-body.lift,width,size,col/3,row/6,1/3,1/6,1,1,1,fade,0,body.tilt)
+    guardianSpells(b,body,size,W,floor,reduced,this.spellStamp)
   }
   draw(run:Run,runner:number,reduced:boolean){
     const W=this.width,H=this.height,pos=run.distance,clock=run.clock
@@ -370,7 +328,7 @@ export class Renderer{
       }
     }
     const left=pos-playerX
-    if(boss)this.drawGuardian(boss,W,floor,clock,reduced)
+    if(boss)this.drawGuardian(boss,W,floor,reduced)
     for(const ground of boss?[]:run.ground){
       const begin=Math.max(ground.start,left),end=Math.min(ground.end,left+W)
       if(end<=begin)continue

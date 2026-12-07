@@ -116,9 +116,10 @@ export class BossEncounter {
       case 'intro':case 'phase':this.begin();break
       case 'telegraph':this.state='active';this.cue='attack';break
       case 'active':
-        if(!this.hit){this.completed++;this.progress++}
+        if(!this.hit)this.completed++
         this.state='recovery';break
       case 'recovery':
+        if(!this.hit)this.progress++
         this.attempt++
         if(this.progress<this.phases[this.phase].length)this.begin()
         else if(this.phase+1<this.phases.length){this.phase++;this.progress=0;this.state='phase';this.cue='phase'}
