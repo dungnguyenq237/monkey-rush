@@ -9,13 +9,13 @@ function until(b,fn,step=()=>b.tick(dt,0,0),limit=15000){
 }
 test('boss entry freezes distance, grants exactly two hearts, and preserves shield',()=>{
   const r=new Run(0)
-  r.distance=4800;r.shield=true;r.rage=4;r.grace=5
+  r.distance=4800;r.ground=[{start:4200,end:5600}];r.shield=true;r.rage=4;r.grace=5
   // Main cannot be bypassed; fallback starts mini first.
   r.tick(dt)
   assert.equal(r.boss?.kind,'mini');assert.equal(r.boss.hp,2);assert.equal(r.shield,true)
   const distance=r.distance,clock=r.clock
   for(let i=0;i<120;i++)r.tick(dt)
-  assert.equal(r.distance,distance);assert.ok(r.clock>clock);assert.equal(r.rage,0)
+  assert.equal(r.distance,distance);assert.ok(r.clock>clock);assert.ok(r.rage>0)
 })
 test('movement clamps, reverses and stops',()=>{
   const b=new BossEncounter('mini')
@@ -39,16 +39,19 @@ test('clean dodge advances the encounter; no hit means no automatic damage',()=>
   assert.equal(b.completed,1);assert.equal(b.hp,2)
 })
 test('shield absorbs the first valid boss hit; subsequent hits remove hearts',()=>{
-  const r=new Run(0);r.distance=4800;r.shield=true;r.tick(dt)
+  const r=new Run(0);r.distance=4800;r.ground=[{start:4200,end:5600}];r.shield=true;r.tick(dt)
   const b=r.boss
   for(let i=0;i<12000&&r.outcome==='running';i++)r.tick(dt)
   assert.equal(r.outcome,'lost');assert.equal(r.shield,false);assert.equal(b.hp,0)
 })
-test('non-Jade maps and endless do not receive the new encounters',()=>{
-  const r=new Run(1);r.distance=r.target*12;r.tick(dt)
-  assert.equal(r.boss,null)
-  const e=new Run(0,true);e.distance=e.target*12;e.tick(dt)
-  assert.equal(e.boss,null)
+test('every biome has two named guardians with playable phases and safe warnings',()=>{
+  const names=new Set()
+  for(let stage=0;stage<11;stage++)for(const kind of ['mini','main']){
+    const b=new BossEncounter(kind,stage,8);names.add(b.name)
+    until(b,()=>b.state==='telegraph');assert.deepEqual(b.zones(),[])
+    assert.ok(b.zones(true).length);assert.ok(b.pattern.warning>=.72)
+  }
+  assert.equal(names.size,22)
 })
 test('the return blade crosses the same place twice in opposite directions',()=>{
   const b=new BossEncounter('mini');b.progress=2;b.state='active'

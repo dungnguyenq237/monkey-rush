@@ -15,6 +15,24 @@ export function guardianSpells(b:BossEncounter,body:Body,size:number,W:number,fl
   const spin=reduced?0:b.elapsed,move=b.attack
   const sweep=move==='echo'||move==='sickle'||move==='stampede'
   const material=move==='crown'?lance:move==='antler'?roots:move==='stampede'?earthWave:move==='pinion'?quillet:move==='echo'?chakram:sabre
+  if(move==='fan'||move==='rift'){
+    const fan=move==='fan',core=fan?18:20,impact=fan?19:21
+    if(warning){
+      draw(impact,handX,handY,size*.44,size*(fan?.38:.20),.4+u*.55,fan?spin*.52:0)
+      for(const z of b.zones(true)){
+        const x=z.x*scale,w=z.w*scale
+        draw(seal,x,floor-4,w,11,.65+.35*u,0,'danger')
+        draw(fan?core:impact,x,fan?floor-(200+12*Math.sin(u*Math.PI))*vertical:floor-5,w,fan?52:14,.45+.48*u)
+      }
+    }else if(active){
+      for(const z of b.zones()){
+        const x=z.x*scale,w=z.w*scale,h=z.h*vertical,y=floor-z.y*vertical
+        draw(core,x,y-h/2,w,h)
+        if(z.y<3)draw(impact,x,floor-5,w*(fan?1.15:1.45),fan?20:15,.82)
+      }
+    }else if(b.state==='recovery')draw(impact,b.target*scale,floor-7,130*scale,20,.58*(1-u))
+    return
+  }
   if(b.state==='phase'){
     draw(seal,body.x,floor-size*.67,size*(.6+u*.45),size*(.6+u*.45),Math.sin(Math.PI*u)*.74,spin*.45)
     return
@@ -54,6 +72,10 @@ export function guardianSpells(b:BossEncounter,body:Body,size:number,W:number,fl
         else draw(material,x,floor-212*vertical-8*Math.sin(u*Math.PI),move==='crown'?29:20,49,.42+.45*u)
       }
     }
+  }
+  if(active&&b.parried){
+    draw(swipe,b.x*scale,floor-33,70,44,1-u)
+    return
   }
   if(active){
     const burst=Math.max(0,1-u*4.8)

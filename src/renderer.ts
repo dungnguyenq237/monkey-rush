@@ -1,3 +1,6 @@
+import { footfall } from './locomotion.js'
+import { disciplines } from './expedition.js'
+import { footAnchors } from './foot-anchors.js'
 import { jungleAtlas, jungleLife } from './jade.js'
 import { guardianMotion } from './guardian-motion.js'
 import { guardianSpells } from './guardian-spells.js'
@@ -7,6 +10,7 @@ import { Run } from './game.js'
 import { ARENA_WIDTH, type BossEncounter } from './boss.js'
 import { asset, worlds } from './worlds.js'
 type Texture={id:WebGLTexture;w:number;h:number}
+type Bundle={stage:number;bg:Texture;actor:Texture;land:Texture;stride:Texture;guardians:Texture;spells:Texture;scenery?:Texture;combat?:Texture;reactions?:Texture}
 const vert=`attribute vec2 p,uv;attribute vec4 tint;uniform vec2 size;varying vec2 v;varying vec4 c;void main(){gl_Position=vec4(p/size*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);v=uv;c=tint;}`
 const frag=`precision highp float;varying vec2 v;varying vec4 c;uniform sampler2D tex;void main(){gl_FragColor=texture2D(tex,v)*c;}`
 function program(gl:WebGLRenderingContext){
@@ -49,12 +53,23 @@ export class Renderer{
   private current:Texture|null=null
   private size:WebGLUniformLocation|null
   private cache=new Map<string,Promise<Texture>>()
-  private terrain=new Map<number,Texture>()
+  private bundles=new Map<number,Promise<Bundle>>()
+  private ready=new Map<number,Bundle>()
+  private activeStage=-1
+  private previous?:Bundle
+  private scenery?:Texture
+  private master?:Texture
+  private reactions?:Texture
+  private combat?:Texture
+  private gateCapture?:Texture
+  private capturedLeg=-1
+  private stride!:Texture
+  private spellInk=0
+  private tint:readonly number[]=[1,1,1]
   private bg!:Texture
   private actor!:Texture
   private props!:Texture
   private jungle?:Texture
-  private strideSheet?:Texture
   private actions?:Texture
   private depth?:Texture
   private court?:Texture
@@ -67,6 +82,7 @@ export class Renderer{
   private resolution=1
   private frameCount=0
   private slowFrames=0
+  private underBudget=0
   private stamp=(id:number,x:number,y:number,w:number,h:number,alpha:number,tilt=0)=>{
     this.quad(this.jungle!,x-w/2,y-h/2,w,h,(id%4)/4,Math.floor(id/4)/2,.25,.5,1,1,1,alpha,tilt)
   }
@@ -97,38 +113,74 @@ export class Renderer{
   private load(name:string){
     if(!this.cache.has(name)){
       const job=new Promise<Texture>((resolve,reject)=>{
-        const image=new Image();image.onload=()=>resolve(this.upload(image))
+        const image=new Image();image.decoding='async';image.onload=()=>{try{resolve(this.upload(image))}catch(error){this.cache.delete(name);reject(error)}}
         image.onerror=()=>{this.cache.delete(name);reject(Error('Không tải được '+name))};image.src=asset(name)
       })
       this.cache.set(name,job)
     }return this.cache.get(name)!
   }
-  async prepare(stage:number,runner:number){
-    this.jade=stage===0
-    this.resolution=1;this.frameCount=0;this.slowFrames=0
-    if(this.jade){
-      this.jungle??=this.upload(jungleAtlas())
-      this.fx??=this.upload(effectAtlas())
-      ;[this.spells,this.guardians,this.depth,this.court,this.sanctum,this.strideSheet,this.actions,this.jadeProps]=await Promise.all(
-        ['jade-spells','jade-guardian-actions','jade-depth','jade-court','jade-sanctum','jade-stride','jade-actions','jade-props'].map(name=>this.load(name))
-      )
+  preload(stage:number):Promise<Bundle>{
+    const cached=this.bundles.get(stage)
+    if(cached)return cached
+    const job=this.loadBundle(stage).then(bundle=>{this.ready.set(stage,bundle);return bundle}).catch(error=>{
+      this.bundles.delete(stage);throw error
+    })
+    this.bundles.set(stage,job);return job
+  }
+  private async loadBundle(stage:number):Promise<Bundle>{
+    const jade=stage===0
+    // Shared Jade illustration sheets also supply neutral effects and player actions.
+    if(!this.props){
+      ;[this.props,this.depth,this.court,this.sanctum,this.actions,this.jadeProps]=await Promise.all(
+        ['props','jade-depth','jade-court','jade-sanctum','jade-actions','jade-props'].map(n=>this.load(n)))
+      this.jungle??=this.upload(jungleAtlas());this.fx??=this.upload(effectAtlas())
     }
-    ;[this.bg,this.actor,this.props]=await Promise.all([this.load(this.jade?'jade-valley':'scene-'+stage),this.load('runner-'+runner),this.load('props')])
-    if(!this.terrain.has(stage))this.terrain.set(stage,this.jade?await this.load('jade-road'):this.upload(paintGround(stage)))
-    this.land=this.terrain.get(stage)!
-    this.resize()
+    if(jade)this.master=await this.load('jade-master')
+    const [bg,actor,stride,guardians,spells]=await Promise.all(
+      [jade?'jade-valley':'scene-'+stage,'runner-'+stage,jade?'jade-stride':'stride-'+stage,jade?'jade-guardian-actions':'guardians-'+stage,jade?'jade-spells':'magic-'+stage].map(n=>this.load(n)))
+    const land=jade?await this.load('jade-road'):this.upload(paintGround(stage))
+    const [scenery,combat,reactions]=jade?[]:await Promise.all([this.load('scenery-'+stage),this.load('combat-'+stage),this.load('reactions-'+stage)])
+    return {stage,bg,actor,stride,guardians,spells,land,scenery,combat,reactions}
+  }
+  isReady(stage:number){return this.ready.has(stage)}
+  private activate(stage:number){
+    const b=this.ready.get(stage)
+    if(!b)throw Error('World was activated before preload: '+stage)
+    this.previous=this.ready.get(this.activeStage)
+    this.activeStage=stage;this.jade=stage===0;this.bg=b.bg;this.actor=b.actor;this.land=b.land
+    this.guardians=b.guardians;this.spells=b.spells;this.stride=b.stride;this.scenery=b.scenery;this.combat=b.combat;this.reactions=b.reactions
+    this.spellInk=stage
+    this.tint=[1,3,5].map(i=>parseInt(worlds[stage].color.slice(i,i+2),16)/255)
+  }
+  releaseExcept(active:number,next:number){
+    for(const [stage,b] of this.ready){
+      if(stage===active||stage===next)continue
+      this.ready.delete(stage);this.bundles.delete(stage)
+      const keys=stage===0?['jade-valley','runner-0','jade-stride','jade-guardian-actions','jade-spells','jade-road']:
+        ['scene-'+stage,'runner-'+stage,'stride-'+stage,'guardians-'+stage,'magic-'+stage,'scenery-'+stage,'combat-'+stage,'reactions-'+stage]
+      for(const key of keys)this.cache.delete(key)
+      for(const tex of [b.bg,b.actor,b.stride,b.guardians,b.spells,b.land,b.combat,b.scenery,b.reactions])if(tex)this.gl.deleteTexture(tex.id)
+      if(this.previous===b)this.previous=undefined
+    }
+  }
+  async prepare(stage:number){
+    await this.preload(stage);this.activate(stage);this.previous=undefined
+    this.capturedLeg=-1;this.resolution=1;this.resize()
   }
   trackFrame(ms:number){
-    if(!this.jade||ms<=0||ms>250)return
+    if(ms<=0||ms>250)return
     this.frameCount++
-    if(ms>34)this.slowFrames++
-    if(this.frameCount<30)return
-    if(this.slowFrames>=6&&this.resolution>.45){
-      this.resolution=Math.max(.45,this.resolution*.77)
-      this.resize()
-    }
+    if(ms>23)this.slowFrames++
+    this.underBudget=ms<18.5?this.underBudget+1:0
+    if(this.frameCount<60)return
+    const min=this.canvas.clientWidth<500?.76:.57
+    let scale=this.resolution
+    if(this.slowFrames>=12)scale=Math.max(min,scale*.86)
+    else if(this.underBudget>=360){scale=Math.min(1,scale+.08);this.underBudget=0}
+    if(scale!==this.resolution){this.resolution=scale;this.resize()}
     this.slowFrames=0;this.frameCount=0
   }
+
   resize(){
     const {clientWidth:w,clientHeight:h}=this.canvas
     if(!w||!h)return
@@ -145,6 +197,8 @@ export class Renderer{
     gl.drawArrays(gl.TRIANGLES,0,this.used/8);this.used=0
   }
   private quad(t:Texture,x:number,y:number,w:number,h:number,u=0,v=0,du=1,dv=1,r=1,g=1,b=1,a=1,tilt=0,angle=0){
+    // Most parallax layers reserve two off-screen chunks on each side.
+    if(!angle&&(Math.max(x,x+w)+Math.abs(tilt)<0||Math.min(x,x+w)-Math.abs(tilt)>this.width||Math.max(y,y+h)<0||Math.min(y,y+h)>this.height))return
     if(t!==this.current||this.used+48>this.data.length){this.flush();this.current=t}
     const d=this.data,cos=angle?Math.cos(angle):1,sin=angle?Math.sin(angle):0
     for(const k of corners){
@@ -155,20 +209,23 @@ export class Renderer{
       d[this.used++]=r;d[this.used++]=g;d[this.used++]=b;d[this.used++]=a
     }
   }
-  // Deform a small grid anchored at the hips. Opposite sides of the stride
-  // advance and recoil out of phase, while the head and gear stay readable.
-  private animatedStride(x:number,y:number,size:number,phase:number,alpha:number,facing=1){
-    const rows=6,cols=6,count=rows*cols*48
-    if(this.current!==this.actor||this.used+count>this.data.length){this.flush();this.current=this.actor}
-    const swing=Math.sin(phase),lift=Math.cos(phase)
-    for(let row=0;row<rows;row++)for(let col=0;col<cols;col++)for(const corner of corners){
-      const u=(col+(corner&1))/cols,v=(row+(corner>>1))/rows
-      const weight=Math.max(0,(v-.43)/.57),side=Math.tanh((u-.51)*7)
+  // The contact foot is registered per painted frame. During stance it travels
+  // backward at the road speed; only the lower part of the mesh needs correction.
+  private plantedStride(run:Run,runner:number,x:number,foot:number,size:number,facing:number,alpha:number){
+    const cycle=run.gait%1,stride=disciplines[runner].stride
+    const step=footfall(cycle,stride,size),frame=step.frame
+    const contact=footAnchors[runner][frame],col=frame%8,row=frame>>3
+    const drop=(1-contact[1])*step.support-step.flight
+    const shift=(step.sole-contact[0])*step.support
+    if(this.current!==this.stride||this.used+720>this.data.length){this.flush();this.current=this.stride}
+    for(let iy=0;iy<5;iy++)for(let ix=0;ix<3;ix++)for(const k of corners){
+      const u=(ix+(k&1))/3,v=(iy+(k>>1))/5
+      const t=Math.max(0,Math.min(1,(v-.38)/Math.max(.2,contact[1]-.38))),weight=t*t*(3-2*t)
+      const breath=(1-weight)*Math.sin(cycle*4*Math.PI)*.011
+      const px=(u-.5+weight*shift+breath*disciplines[runner].lean)*size
       const d=this.data
-      const offset=u+.12*weight*side*swing+.015*(1-v)*lift
-      d[this.used++]=x+size*(facing===1?offset:1-offset)
-      d[this.used++]=y+size*(v-.06*weight*Math.max(0,side*lift))
-      d[this.used++]=.25+u*.25;d[this.used++]=v
+      d[this.used++]=x+facing*px;d[this.used++]=foot+size*(v-1+drop*weight+breath)
+      d[this.used++]=(col+u)/8;d[this.used++]=(row+v)/4
       d[this.used++]=1;d[this.used++]=1;d[this.used++]=1;d[this.used++]=alpha
     }
   }
@@ -179,16 +236,33 @@ export class Renderer{
     }
     this.quad(this.props,x-size/2,y-size,size,size,(id%4)/4,Math.floor(id/4)/4,.25,.25,shade,shade,shade,alpha)
   }
-  private jadeActor(run:Run,runner:number,x:number,foot:number,reduced:boolean){
+  private drawRunner(run:Run,runner:number,x:number,foot:number,reduced:boolean){
     const size=runner===0?110:105
-    const cycle=(run.boss?.travel??run.distance)/113
     const facing=run.boss?.facing??1
-    const phase=cycle*2*Math.PI
-    const alpha=run.grace>0&&Math.sin(run.clock*38)>0?.55:1
+    let alpha=run.clock-run.hitAt<.5&&Math.sin(run.clock*32)>0?.68:1
     const resting=run.boss&&Math.abs(run.boss.vx)<5
-    if(runner===0&&(!run.grounded||run.landing>0||resting||run.boss&&run.grace>.68)){
+    const cast=run.clock-run.skillAt,hurt=run.clock-run.hitAt
+    const dying=run.outcome==='lost',death=run.deathAge/.62
+    const jumpAge=run.clock-run.lastJump
+    const blendDuration=.065
+    if(!reduced&&!dying&&(!run.grounded&&run.jumps===1&&jumpAge<blendDuration||cast>=0&&cast<blendDuration)){
+      const t=Math.min(jumpAge>=0&&!run.grounded?jumpAge:1,cast)/blendDuration
+      this.plantedStride(run,runner,x,foot,size,facing,alpha*(1-t))
+      alpha*=Math.min(1,t)
+    }
+    if(dying||cast<.59||runner!==0&&hurt<.25){
+      const wind=cast<.14,strike=cast>=.14&&cast<.37
+      const pose=dying||hurt<.25?3:wind?0:strike?1:2
+      const texture=this.combat??this.actions!
+      const tile=this.combat?pose:pose===3?7:pose===0?1:pose===1?4:6
+      const rotation=dying?death*.95:wind?-.09:strike?.12:-.035
+      const h=size*(dying?1-death*.26:wind?.94:1),w=size*(wind?1.04:1)
+      this.quad(texture,x-w/2,foot-h+2-(dying?Math.sin(death*Math.PI)*14:0),w,h,(tile%4+(facing===-1?1:0))/4,this.combat?0:Math.floor(tile/4)/2,facing/4,this.combat?1:.5,1,1,1,alpha,0,reduced?0:rotation*facing)
+      return
+    }
+    if(runner===0&&(!run.grounded||run.landing>0||resting||run.clock-run.hitAt<.32)){
       const jumpAge=run.clock-run.lastJump
-      const pose=run.boss&&run.grace>.68?7:run.landing>.045?6:run.landing>0?1:run.grounded?0:
+      const pose=run.clock-run.hitAt<.32?7:run.landing>.045?6:run.landing>0?1:run.grounded?0:
         run.jumps===2&&jumpAge<.35?4:run.velocity>155?2:run.velocity> -115?3:5
       const stretch=reduced?1:run.grounded?1+Math.sin(run.clock*3)*.013:1+.035*Math.min(1,Math.abs(run.velocity)/450)
       const h=size*stretch,w=size/stretch
@@ -201,10 +275,7 @@ export class Renderer{
         const bob=reduced?0:Math.sin(run.clock*3)*1.5
         this.quad(this.actor,x-size/2,foot-size+3+bob,size,size,facing===1?0:.25,0,.25*facing,1,1,1,1,alpha);return
       }
-      if(runner===0){
-        const frame=Math.floor(cycle*32)%32
-        this.quad(this.strideSheet!,x-size*.5,foot-size+.8+Math.abs(Math.sin(phase))*2.2,size,size,(frame%8+(facing===-1?1:0))/8,Math.floor(frame/8)/4,facing/8,1/4,1,1,1,alpha)
-      }else this.animatedStride(x-size*.5,foot-size+2,size,reduced?0:phase,alpha,facing)
+      this.plantedStride(run,runner,x,foot,size,facing,alpha)
       return
     }
     const landing=run.grounded?run.landing/.1:0
@@ -287,6 +358,16 @@ export class Renderer{
     this.quad(this.fx!,x-w/2,y-h/2,w,h,(id%3)/3,Math.floor(id/3)/2,1/3,.5,1,1,1,alpha,0,angle)
   }
   private spellStamp=(id:number,x:number,y:number,w:number,h:number,alpha=1,angle=0,ink='natural')=>{
+    if(id>=18&&this.master){
+      const cell=[2,3,6,7][id-18]
+      this.quad(this.master,x-w/2,y-h/2,w,h,(cell%4)/4,Math.floor(cell/4)/2,.25,.5,1,1,1,alpha,0,angle)
+      return
+    }
+    if(this.spellInk!==0){
+      const tile=id===8||id>=9?3:id===1||id===5?1:id===3||id===4||id===7?2:0
+      this.quad(this.spells!,x-w/2,y-h/2,w,h,tile/4,0,.25,1,ink==='safe'?.48:1,ink==='danger'?.57:1,ink==='danger'?.36:1,alpha,0,angle)
+      return
+    }
     this.quad(this.spells!,x-w/2,y-h/2,w,h,(id%3)/3,Math.floor(id/3)/6,1/3,1/6,ink==='safe'?.45:1,ink==='danger'?.47:1,ink==='danger'?.38:1,alpha,0,angle)
   }
   private drawGuardian(b:BossEncounter,W:number,floor:number,reduced:boolean){
@@ -297,13 +378,26 @@ export class Renderer{
     this.spellStamp(8,body.x,floor-2,shadow,shadow*.12,fade*.46)
     const col=body.pose%3,row=Math.floor(body.pose/3)+(main?3:0)
     const width=size*body.flip
-    this.quad(this.guardians!,body.x-width/2,floor-size+3-body.lift,width,size,col/3,row/6,1/3,1/6,1,1,1,fade,0,body.tilt)
+    if(b.stage!==0){
+      const pose=b.state==='victory'||b.state==='recovery'||b.state==='intro'?1:b.state==='active'?2:b.state==='telegraph'&&b.warningProgress>.34?1:0
+      const recoil=body.pose===8?2:body.pose===5?1:body.pose===3||body.pose===4&&body.lift>size*.1?0:-1
+      const sheet=recoil>=0?this.reactions!:this.guardians!
+      this.quad(sheet,body.x-width/2,floor-size+3-body.lift,width,size,(recoil>=0?recoil:pose)/3,main?.5:0,1/3,.5,1,1,1,fade,0,body.tilt)
+    }else if(this.master&&(b.attack==='fan'||b.attack==='rift')&&((b.state==='telegraph'&&b.warningProgress>.45)||b.state==='active'&&b.time<b.duration*.72)){
+      const pose=b.state==='telegraph'?0:1
+      this.quad(this.master,body.x-width/2,floor-size+3-body.lift,width,size,pose/4,main?.5:0,.25,.5,1,1,1,fade,0,body.tilt)
+    }else this.quad(this.guardians!,body.x-width/2,floor-size+3-body.lift,width,size,col/3,row/6,1/3,1/6,1,1,1,fade,0,body.tilt)
     guardianSpells(b,body,size,W,floor,reduced,this.spellStamp)
   }
   draw(run:Run,runner:number,reduced:boolean){
+    if(this.activeStage!==run.stage)this.activate(run.stage)
     const W=this.width,H=this.height,pos=run.distance,clock=run.clock
     const boss=run.boss,arenaScale=W/ARENA_WIDTH
-    const playerX=boss?boss.x*arenaScale:Math.min(W*.24,238),floor=H*(boss?.674:W/H<1?.69:.775)
+    const entry=boss?Math.min(1,boss.elapsed/.6):Math.max(0,1-(clock-run.arenaExit)/.7)
+    const mix=entry*entry*(3-2*entry),track=W/H<1?.69:.775
+    const roadX=Math.min(W*.24,238)
+    const playerX=roadX+((boss?.x??run.exitX)*arenaScale-roadX)*mix,floor=H*(track+(.674-track)*mix)
+
     const scenery=[11,11,14,13,14,13,15,12,14,13,14][run.stage]
     if(this.jade){
       if(boss){
@@ -313,7 +407,10 @@ export class Renderer{
         }
         this.arenaScene(boss,W,H,floor,clock,reduced)
       }
-      else this.jadeDistance(reduced?0:pos,W,H,floor,clock,reduced)
+      else{
+        this.jadeDistance(reduced?0:pos,W,H,floor,clock,reduced)
+        if(mix>0)this.quad(run.exiting?this.sanctum!:this.court!,0,0,W,H,0,0,1,1,.64,.72,.77,mix)
+      }
       if(!reduced)jungleLife(this.stamp,W,H,floor,pos,clock,false)
     }else{
       const tileW=Math.max(W*.89,H*this.bg.w/this.bg.h)
@@ -321,11 +418,27 @@ export class Renderer{
       for(let i=first;i<=first+2;i++)this.quad(this.bg,i*tileW-shift,0,tileW+.2,H,i%2?1:0,0,i%2?-1:1)
       this.quad(this.white,0,0,W,H,0,0,1,1,.08,.12,.14,.1)
       // Distant landmarks, a play surface, and near-camera particles scroll independently.
+      if(this.scenery){
+        const scenery=this.scenery
+        visibleChunks(pos,.28,650,W,(id,x)=>{
+          const h=Math.min(225,H*.38)*(1+variation(id,39)*.22)
+          this.quad(scenery,x,floor-h,h*1.6,h,0,0,1/3,1,.82,.86,.89,.64)
+        })
+        visibleChunks(pos,.61,520,W,(id,x)=>{
+          const h=Math.min(229,H*.44)*(1+variation(id,run.stage)*.25)
+          this.quad(scenery,x,floor-h+4,h*1.15,h,1/3,0,1/3,1,1,1,1,.94,reduced?0:Math.sin(clock*1.4+id)*3)
+        })
+      }
       const travel=pos*.39
       for(let i=Math.floor(travel/470)-1;i<=(travel+W)/470+1;i++){
         const size=90+Math.abs(i*41)%63
-        this.prop(scenery,i*470-travel+114,floor-10,size,.62,.77)
+        if(!this.scenery)this.prop(scenery,i*470-travel+114,floor-10,size,.62,.77)
       }
+    }
+    const blend=run.transformation
+    if(boss&&!this.jade){
+      const pedestalH=Math.max(20,H-floor)
+      this.quad(this.land,0,floor,W,pedestalH)
     }
     const left=pos-playerX
     if(boss)this.drawGuardian(boss,W,floor,reduced)
@@ -349,6 +462,20 @@ export class Renderer{
       const bob=reduced?0:Math.sin(clock*4+it.x)*2.5
       this.prop(it.kind,x,floor-it.y+14+bob,it.kind<7?27:39)
     }
+    if(run.exiting&&clock-run.arenaExit>.55&&this.capturedLeg!==run.leg){
+      this.flush()
+      const gl=this.gl,w=this.canvas.width,h=this.canvas.height
+      this.gateCapture??={id:gl.createTexture()!,w,h}
+      const tex=this.gateCapture
+      gl.bindTexture(gl.TEXTURE_2D,tex.id)
+      gl.copyTexImage2D(gl.TEXTURE_2D,0,gl.RGB,0,0,w,h,0)
+      for(const key of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,key,gl.LINEAR)
+      for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE)
+      tex.w=w;tex.h=h;this.capturedLeg=run.leg
+    }
+    if(this.previous&&blend<1&&this.gateCapture){
+      this.quad(this.gateCapture,-blend*14,0,W+blend*14,H,0,1,1,-1,1,1,1,1-blend)
+    }
     const foot=floor-run.height*(boss?Math.min(1,arenaScale):1)
     if(this.jade&&run.shield){
       this.fxStamp(3,playerX,foot-40,83,89,reduced?.48:.42+.12*Math.sin(clock*3))
@@ -357,32 +484,49 @@ export class Renderer{
       const kind=run.shield?8:run.rage>0?7:run.magnet>0?9:10
       this.prop(kind,playerX-41,foot-55,22,.95)
     }
-    const stride=Math.sin(clock*17),air=!run.grounded
-    const frame=air?2:run.landing>0?3:runner===0&&stride<0?0:1
-    const bob=reduced||air?0:Math.abs(stride)*3
-    const size=runner===0?88:97
-    if(this.jade){
-      if(run.height>=0){
-        const shadow=1/(1+run.height/150)
-        this.quad(this.jungle!,playerX-33*shadow,floor-4,66*shadow,9,.25,.5,.25,.5,.10,.15,.12,shadow)
-      }
-      this.jadeActor(run,runner,playerX,foot,reduced)
-      const elapsed=clock-run.lastLanding
-      if(!reduced&&elapsed>=0&&elapsed<.28){
-        const t=elapsed/.28
-        for(let i=0;i<6;i++){
-          const side=i%2===0?-1:1
-          this.stamp(2,playerX+side*(12+t*(19+i*4)),floor-4-Math.sin(t*Math.PI)*(9+i*2),7,4,(1-t)*.9,side*t*8)
-        }
+    if(run.height>=0){
+      const shadow=1/(1+run.height/150)
+      this.quad(this.jungle!,playerX-33*shadow,floor-4,66*shadow,9,.25,.5,.25,.5,.10,.15,.12,shadow)
+    }
+    const skillTime=clock-run.skillAt,hitTime=clock-run.hitAt
+    const skillBeat=skillTime<.66?Math.sin(skillTime/.66*Math.PI):0
+    const recoil=hitTime<.28?Math.sin(hitTime/.28*Math.PI):0
+    this.drawRunner(run,runner,playerX+(skillBeat*8-recoil*9)*(boss?.facing??1),foot,reduced)
+    if(skillTime<.68){
+      const wind=skillTime<.16,fade=wind?skillTime/.16:Math.max(0,1-(skillTime-.16)/.52)
+      const facing=boss?.facing??1
+      const kind=disciplines[runner].talent
+      const upright=['guard','ward','bloom','magnet'].includes(kind)
+      const id=upright?8:kind==='smash'||kind==='repel'?3:kind==='bolt'||kind==='hunt'?1:0
+      this.spellStamp(id,playerX+facing*(upright?0:30+skillTime*62),foot-(upright?44:36),facing*(35+fade*65),upright?92:42,fade,.25*facing)
+    }
+    if(clock-run.shieldChanged<.4){
+      const u=(clock-run.shieldChanged)/.4
+      this.fxStamp(3,playerX,foot-44,85+u*35,90+u*35,1-u)
+    }
+    if(this.previous&&blend<1){
+      const k=1-blend
+      this.quad(this.previous.actor,playerX-54,foot-107,108,108,.25,0,.25,1,1,1,1,k)
+      this.spellStamp(8,playerX,foot-50,94+40*blend,110+48*blend,Math.sin(blend*Math.PI)*.92,blend*2)
+    }
+    const elapsed=clock-run.lastLanding
+    if(!reduced&&elapsed>=0&&elapsed<.26){
+      const t=elapsed/.26
+      for(let i=0;i<6;i++){
+        const side=i%2===0?-1:1
+        this.stamp(2,playerX+side*(12+t*(19+i*4)),floor-4-Math.sin(t*Math.PI)*(9+i*2),7,4,(1-t)*.9,side*t*8)
       }
     }
-    else if(runner>0&&!air&&!reduced&&run.landing<=0)this.animatedStride(playerX-size*.5,foot-size+3-bob,size,clock*17,run.grace>0&&stride>0?.5:1)
-    else this.quad(this.actor,playerX-size*.50,foot-size+3-bob,size,size,frame*.25,0,.25,1,1,1,1,run.grace>0&&Math.sin(clock*38)>0?.5:1,reduced?0:air?0:stride*3.2)
     if(!reduced){
-      if(!this.jade)for(let i=0;i<24;i++){
+      if(!this.jade)for(let i=0;i<(this.resolution<.85?14:24);i++){
         const x=((i*197.3-pos*.72-clock*(9+i%5))%W+W)%W
         const y=(i*71.4+clock*(run.stage===10?110:9))%(floor-16)
-        this.quad(this.white,x,y,run.stage===10?1.4:2+i%3,run.stage===10?9:2,0,0,1,1,1,run.stage===5?.65:.91,.62,.4)
+        const rising=run.stage===2||run.stage===4||run.stage===8
+        const yy=rising?floor-y:y
+        const gust=Math.sin(clock*.8+i)*9
+        if(run.stage===5||run.stage===9)this.spellStamp(0,x+gust,yy,9,5,.52,clock+i)
+        else if(run.stage===3||run.stage===6)this.stamp(0,x+gust,yy,50+i%4*11,8,.18)
+        else this.quad(this.white,x+gust,yy,run.stage===10?1.4:2+i%3,run.stage===10?13:3,0,0,1,1,this.tint[0],this.tint[1],this.tint[2],.55,run.stage===10?-4:0)
       }
       if(run.grounded&&(!boss||Math.abs(boss.vx)>5))for(let i=0;i<5;i++){
         const f=(clock*2.6+i*.2)%1
@@ -394,7 +538,10 @@ export class Renderer{
     if(this.jade&&!boss)this.overhead(reduced?0:pos,W,H,clock,reduced)
     if(!this.jade)for(let i=Math.floor(nearTravel/790)-1;i<=(nearTravel+W)/790+1;i++){
       const size=Math.min(130,(H-floor)*.8)
-      this.prop(scenery,i*790-nearTravel+53,H+size*.27,size,.8,.46)
+      if(this.scenery){
+        const h=Math.min(H*.27,145)
+        this.quad(this.scenery,i*790-nearTravel+53,-h*.10,h*1.5,h,2/3,0,1/3,1,.75,.80,.82,.84,reduced?0:Math.sin(clock*1.75+i)*6)
+      }else this.prop(scenery,i*790-nearTravel+53,H+size*.27,size,.8,.46)
     }
     this.flush()
   }
