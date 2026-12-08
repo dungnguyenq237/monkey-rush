@@ -138,8 +138,9 @@ export class Renderer{
     if(jade)this.master=await this.load('jade-master')
     const [bg,actor,stride,guardians,spells]=await Promise.all(
       [jade?'jade-valley':'scene-'+stage,'runner-'+stage,jade?'jade-stride':'stride-'+stage,jade?'jade-guardian-actions':'guardians-'+stage,jade?'jade-spells':'magic-'+stage].map(n=>this.load(n)))
-    const land=jade?await this.load('jade-road'):this.upload(paintGround(stage))
     const [scenery,combat,reactions]=jade?[]:await Promise.all([this.load('scenery-'+stage),this.load('combat-'+stage),this.load('reactions-'+stage)])
+    // Only allocate the uncached ground texture once every fallible asset load has succeeded.
+    const land=jade?await this.load('jade-road'):this.upload(paintGround(stage))
     return {stage,bg,actor,stride,guardians,spells,land,scenery,combat,reactions}
   }
   isReady(stage:number){return this.ready.has(stage)}

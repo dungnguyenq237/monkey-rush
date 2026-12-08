@@ -2,7 +2,7 @@
 
 A Vietnamese-language 2.5D WebGL endless runner. Every expedition starts with Wanderer in Jade Jungle. Dodge the mini-boss and the guardian of each biome to cross into a new world and take on its warrior. The shuffled route visits all eleven worlds before repeating. Distance, fruit, hearts and shields carry through the crossing.
 
-[Play Monkey Rush](https://dungnguyenq237.github.io/monkey-rush/)
+[Play Monkey Rush](https://dungnguyenq237.github.io/monkey-rush/) · [Gameplay video](https://dungnguyenq237.github.io/monkey-rush/assets/expedition-preview.mp4) · [Frame times and playtest results](docs/expedition-profile.md)
 
 ## Play locally
 
