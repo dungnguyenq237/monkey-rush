@@ -69,7 +69,7 @@ export class BossEncounter {
     }
     get phaseCount() { return this.phases.length; }
     get progressRatio() { return this.completed / this.total; }
-    get canMove() { return this.state !== 'victory' && this.state !== 'done'; }
+    get canMove() { return this.state !== 'done'; }
     get warningProgress() { return clamp(this.time / this.pattern.warning, 0, 1); }
     get duration() { return this.state === 'intro' ? 1.45 : this.state === 'phase' ? 1.25 : this.state === 'victory' ? 1.35 : this.state === 'telegraph' ? this.pattern.warning : this.state === 'active' ? this.pattern.active : this.pattern.recovery; }
     begin() {

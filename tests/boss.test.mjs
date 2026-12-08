@@ -85,3 +85,15 @@ test('recovery belongs to the attack that just finished, including its duration'
   until(b,()=>b.state==='telegraph')
   assert.equal(b.attack,'pinion')
 })
+
+test('the player can move and finish a jump while a defeated guardian withdraws',()=>{
+  const r=new Run(19),boss=new BossEncounter('main')
+  r.boss=boss;boss.state='victory'
+  r.jump();r.moveAxis=1
+  const start=boss.x
+  for(let i=0;i<12;i++)r.tick(dt)
+  assert.ok(r.height>15);assert.ok(boss.x>start)
+  for(let i=0;i<125;i++)r.tick(dt)
+  assert.equal(r.height,0);assert.equal(r.grounded,true)
+  assert.equal(boss.zones().length,0)
+})
