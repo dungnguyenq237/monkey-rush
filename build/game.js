@@ -4,7 +4,8 @@ import { disciplines, Itinerary } from './expedition.js';
 import { targetFor, worlds } from './worlds.js';
 import { BossEncounter } from './boss.js';
 export class Run {
-    constructor(seed = Date.now()) {
+    constructor(seed = Date.now(), preview = null) {
+        this.preview = preview;
         this.boss = null;
         this.miniCleared = false;
         this.moveAxis = 0;
@@ -53,9 +54,13 @@ export class Run {
         this.onSound = () => { };
         this.seed = seed >>> 0;
         this.itinerary = new Itinerary(seed);
-        this.nextStage = this.itinerary.draw(0);
+        this.stage = preview?.stage ?? 0;
+        this.nextStage = preview ? this.stage : this.itinerary.draw(0);
         this.speed = 250;
-        this.extend();
+        if (preview)
+            this.beginBoss(preview.boss);
+        else
+            this.extend();
     }
     get meters() { return Math.floor(this.distance / 12); }
     get mapMeters() { return (this.distance - this.stageStart) / 12; }
@@ -233,7 +238,7 @@ export class Run {
             }
         }
         const oldX = boss.x;
-        const struck = boss.tick(dt, this.moveAxis, this.height);
+        const struck = boss.tick(dt, this.moveAxis, this.height, !this.preview);
         if (this.grounded)
             this.gait += Math.abs(boss.x - oldX) / disciplines[this.stage].stride;
         if (boss.cue)
@@ -245,6 +250,10 @@ export class Run {
                 return;
         }
         if (boss.state === 'done') {
+            if (this.preview) {
+                this.beginBoss(this.preview.boss);
+                return;
+            }
             this.arenaExit = this.clock;
             this.exitX = boss.x;
             this.boss = null;

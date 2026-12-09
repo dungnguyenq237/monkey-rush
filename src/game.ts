@@ -1,3 +1,4 @@
+import type { Preview } from './preview.js'
 // Double-jump impulse, variable gravity, distance scale and speed ramp adapted from
 // nexu-io/opengame, Lantern Hop. See licenses/OpenGame-Apache-2.0.txt.
 import { disciplines, Itinerary } from './expedition.js'
@@ -58,12 +59,14 @@ export class Run {
   private segment = 0
   private seed:number
   onSound:(event:Sound)=>void = ()=>{}
-  constructor(seed=Date.now()){
+  constructor(seed=Date.now(),readonly preview:Preview|null=null){
     this.seed=seed>>>0
     this.itinerary=new Itinerary(seed)
-    this.nextStage=this.itinerary.draw(0)
+    this.stage=preview?.stage??0
+    this.nextStage=preview?this.stage:this.itinerary.draw(0)
     this.speed=250
-    this.extend()
+    if(preview)this.beginBoss(preview.boss)
+    else this.extend()
   }
   get meters(){return Math.floor(this.distance/12)}
   get mapMeters(){return (this.distance-this.stageStart)/12}
@@ -168,7 +171,7 @@ export class Run {
       }
     }
     const oldX=boss.x
-    const struck=boss.tick(dt,this.moveAxis,this.height)
+    const struck=boss.tick(dt,this.moveAxis,this.height,!this.preview)
     if(this.grounded)this.gait+=Math.abs(boss.x-oldX)/disciplines[this.stage].stride
     if(boss.cue)this.onSound(boss.cue)
     if(struck&&this.grace<=0){
@@ -177,6 +180,7 @@ export class Run {
       if(this.hp<=0)return
     }
     if(boss.state==='done'){
+      if(this.preview){this.beginBoss(this.preview.boss);return}
       this.arenaExit=this.clock;this.exitX=boss.x
       this.boss=null;this.grace=Math.max(this.grace,1.2)
       if(boss.kind==='mini')this.miniCleared=true

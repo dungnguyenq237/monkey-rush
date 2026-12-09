@@ -136,7 +136,7 @@ export class BossEncounter {
             this.cue = 'phase';
         }
     }
-    tick(dt, axis, feet) {
+    tick(dt, axis, feet, detectHits = true) {
         if (this.state === 'done')
             return false;
         this.elapsed += dt;
@@ -154,7 +154,7 @@ export class BossEncounter {
             this.vx = 0;
         this.travel += Math.abs(this.x - old);
         let struck = false;
-        if (this.state === 'active' && !this.hit && !this.parried) {
+        if (detectHits && this.state === 'active' && !this.hit && !this.parried) {
             for (const z of this.zones()) {
                 if (Math.abs(this.x - z.x) < z.w / 2 + PLAYER_RADIUS && feet < z.y + z.h && feet + PLAYER_BODY > z.y) {
                     this.hit = true;

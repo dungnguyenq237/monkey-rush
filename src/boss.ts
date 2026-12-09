@@ -130,7 +130,7 @@ export class BossEncounter {
     const z=this.zones()[0]
     if(z&&Math.abs(z.x-this.x)<85){this.parried=true;this.parryTime=this.time;this.cue='phase'}
   }
-  tick(dt:number,axis:number,feet:number):boolean{
+  tick(dt:number,axis:number,feet:number,detectHits=true):boolean{
     if(this.state==='done')return false
     this.elapsed+=dt;this.time+=dt;this.cue=null
     const old=this.x
@@ -143,7 +143,7 @@ export class BossEncounter {
     if(this.x===PLAYER_RADIUS+5||this.x===ARENA_WIDTH-PLAYER_RADIUS-5)this.vx=0
     this.travel+=Math.abs(this.x-old)
     let struck=false
-    if(this.state==='active'&&!this.hit&&!this.parried){
+    if(detectHits&&this.state==='active'&&!this.hit&&!this.parried){
       for(const z of this.zones()){
         if(Math.abs(this.x-z.x)<z.w/2+PLAYER_RADIUS&&feet<z.y+z.h&&feet+PLAYER_BODY>z.y){
           this.hit=true;struck=true;break

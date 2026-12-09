@@ -21,3 +21,9 @@ dialog{color:var(--text);background:#17251f;border:1px solid #5d7056;border-radi
 @media(pointer:coarse),(max-width:760px){.boss-controls:not([hidden]){display:flex}.boss-hud{top:max(72px,calc(env(safe-area-inset-top) + 58px));padding:7px 10px}}
 
 .skill-button{position:absolute;z-index:4;right:max(14px,env(safe-area-inset-right));bottom:max(92px,calc(env(safe-area-inset-bottom) + 82px));padding:.65rem 1rem;border:1px solid #d5b575;border-radius:100px;color:#ffe4a8;background:#192723de;font:600 .9rem inherit;touch-action:manipulation}.skill-button:disabled{opacity:.56}.rail article.card{cursor:default}
+
+.preview .hud>div,.preview .meter{display:none}
+#previewTools:not([hidden]){display:flex;gap:5px;align-items:center;pointer-events:auto;min-width:0}
+#previewTools select,#previewTools button{min-width:0;max-width:100%;font:inherit;font-size:clamp(11px,2.8vw,14px);color:#ffe4ae;background:#15251ff0;border:1px solid #a89769;border-radius:6px;padding:6px 8px;min-height:34px}
+.preview .hud{gap:6px;justify-content:space-between}
+@media(max-width:420px){#previewTools select[name=map]{max-width:35vw}#previewTools select,#previewTools button{padding-inline:4px}}

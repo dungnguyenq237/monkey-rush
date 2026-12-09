@@ -1,3 +1,4 @@
+import { readPreview } from './preview.js'
 import { Run, type Sound } from './game.js'
 import { disciplines } from './expedition.js'
 import { Renderer } from './renderer.js'
@@ -10,6 +11,8 @@ const save=readSave(), modal=el<HTMLDialogElement>('modal'), arena=el('arena'), 
 const panel=el('panel'), cards=el('cards'), reduced=matchMedia('(prefers-reduced-motion: reduce)')
 let stage=0,run:Run|null=null,renderer:Renderer|undefined
 let view:'home'|'loading'|'run'|'paused'|'result'='home',raf=0,last=0,acc=0,hudAt=0
+const preview=readPreview(location.search)
+const previewTools=el<HTMLFormElement>('previewTools')
 const keys=new Set<string>()
 const touch=new Set<string>()
 function syncMovement(){if(run)run.moveAxis=Number(keys.has('ArrowRight')||keys.has('KeyD')||touch.has('right'))-Number(keys.has('ArrowLeft')||keys.has('KeyA')||touch.has('left'))}
@@ -65,6 +68,7 @@ function help(){
   show('HƯỚNG DẪN','Cách chơi',`<ul><li>Chạm màn hình, <kbd>Space</kbd> hoặc <kbd>↑</kbd> để nhảy. Giữ để nhảy cao hơn.</li><li>Nhấn thêm một lần trên không để nhảy đôi. Nhấn <kbd>P</kbd> hoặc <kbd>Esc</kbd> để tạm dừng.</li><li>Mỗi vùng có một boss phụ và một boss chính. Dùng ←/→ hoặc A/D để đổi vị trí, Space để nhảy. Né trọn đòn để làm boss mất sức.</li><li>Nhấn <kbd>X</kbd> hoặc nút Chiêu để dùng kỹ năng của nhân vật. Hồi chiêu 8 giây.</li><li>Thắng boss chính để đi tiếp và hóa thân thành chiến binh của vùng mới. Hai tim và khiên thuộc về cả lượt chạy.</li></ul><div class="help-props">${names.map((n,i)=>'<span><i style="background-position:'+((i+5)%4)*100/3+'% '+Math.floor((i+5)/4)*100/3+'%"></i>'+n+'</span>').join('')}</div>`,btn('close','Đã hiểu',true))
 }
 function menu(){
+  if(preview){location.assign('./');return}
   close();cancelAnimationFrame(raf);resetInput();view='home'
   stage=0
   run=null
@@ -88,23 +92,22 @@ function stream(r:Run){
 }
 async function start(){
   if(view==='loading')return
-  close();wakeSound();view='loading';stage=0;scheduled=-1;retryAt=0;loadAttempt=0;deathAt=0
+  close();if(!preview)wakeSound();view='loading';stage=preview?.stage??0;scheduled=-1;retryAt=0;loadAttempt=0;deathAt=0
   field.style.filter=''
   el<HTMLButtonElement>('play').disabled=true
   el('play').lastElementChild!.textContent='Đang vào rừng…'
   el('tutorial').hidden=false;el('tutorial').textContent='Đang tải đường chạy…'
   try{
     renderer??=new Renderer(field)
-    await renderer.preload(0)
+    await renderer.preload(stage)
     home.hidden=true;arena.hidden=false
-    await renderer.prepare(0)
+    await renderer.prepare(stage)
     el<HTMLButtonElement>('play').disabled=false
     el('play').lastElementChild!.textContent='Bắt đầu chạy'
     const debugSeed=new URLSearchParams(location.search).get('seed')
-    run=new Run(debugSeed!==null&&/^-?\d+$/.test(debugSeed)?Number(debugSeed)>>>0:Date.now())
-    renderer.releaseExcept(0,run.nextStage);stream(run)
+    run=new Run(debugSeed!==null&&/^-?\d+$/.test(debugSeed)?Number(debugSeed)>>>0:Date.now(),preview)
+    renderer.releaseExcept(stage,run.nextStage);if(!preview)stream(run)
     run.onSound=playSound
-    el('hudMap').textContent='Jade Jungle · Wanderer'
     el('tutorial').innerHTML='Chạm hoặc giữ <kbd>Space</kbd> để nhảy · Nhấn lần hai để nhảy đôi'
     renderer.draw(run,run.stage,reduced.matches);hud();resume()
     if(document.hidden)pause()
@@ -154,7 +157,7 @@ function frame(now:number){
     run.tick(1/120);acc-=1/120
     if(stage!==run.stage){stage=run.stage;scheduled=-1;run.nextReady=false}
   }
-  if(run.transformation>=1){renderer.releaseExcept(stage,run.nextStage);stream(run)}
+  if(!preview&&run.transformation>=1){renderer.releaseExcept(stage,run.nextStage);stream(run)}
   renderer.draw(run,run.stage,reduced.matches)
   if(now-hudAt>95){hud();hudAt=now}
   if(run.outcome!=='running'){
@@ -188,6 +191,7 @@ for(const button of Array.from(el('bossControls').querySelectorAll<HTMLButtonEle
   for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,()=>{touch.delete(action);if(run&&action==='jump')run.hold=false;syncMovement()})
 }
 document.addEventListener('keydown',e=>{
+  if(previewTools.contains(e.target as Node))return
   if(view==='run'&&e.code==='KeyX'&&!e.repeat){e.preventDefault();run?.skill()}
   if(view==='run'&&moveKeys.has(e.code)){e.preventDefault();keys.add(e.code);syncMovement()}
   if(view==='run'&&(e.code==='Space'||e.code==='ArrowUp')){e.preventDefault();if(!e.repeat)run?.jump()}
@@ -207,5 +211,16 @@ function warmFirstWorld(){
     void renderer.preload(0).catch(()=>{})
   }catch{/* Play can retry and present a WebGL error if needed. */}
 }
-if('requestIdleCallback' in window)window.requestIdleCallback(warmFirstWorld,{timeout:1400})
+if(preview){
+  const map=previewTools.elements.namedItem('map') as HTMLSelectElement
+  const boss=previewTools.elements.namedItem('boss') as HTMLSelectElement
+  worlds.forEach((world,i)=>map.add(new Option((i+1)+' · '+world.name,String(i+1))))
+  map.value=String(preview.stage+1);boss.value=preview.boss
+  previewTools.addEventListener('change',()=>previewTools.requestSubmit())
+  field.addEventListener('pointerdown',wakeSound,{once:true})
+  field.addEventListener('keydown',wakeSound,{once:true})
+  arena.classList.add('preview');previewTools.hidden=false
+  home.hidden=true;arena.hidden=false
+  void start()
+}else if('requestIdleCallback' in window)window.requestIdleCallback(warmFirstWorld,{timeout:1400})
 else setTimeout(warmFirstWorld,250)
