@@ -38,6 +38,7 @@ export class BossEncounter {
         this.target = 144;
         this.safeLane = 1;
         this.side = 1;
+        this.parryTime = 0;
         this.parried = false;
         this.hit = false;
         this.cue = null;
@@ -88,7 +89,10 @@ export class BossEncounter {
     zones(warning = false) {
         if (this.state !== (warning ? 'telegraph' : 'active'))
             return [];
-        const u = warning ? 0 : clamp(this.time / this.pattern.active, 0, 1);
+        return this.zonesAt(warning ? 0 : this.time / this.pattern.active, warning);
+    }
+    zonesAt(progress, warning = false) {
+        const u = clamp(progress, 0, 1);
         switch (this.attack) {
             case 'fan':
                 return [-62, 0, 62].map((offset, i) => ({
@@ -128,6 +132,7 @@ export class BossEncounter {
         const z = this.zones()[0];
         if (z && Math.abs(z.x - this.x) < 85) {
             this.parried = true;
+            this.parryTime = this.time;
             this.cue = 'phase';
         }
     }

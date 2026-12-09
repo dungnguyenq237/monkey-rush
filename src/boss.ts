@@ -44,6 +44,7 @@ export class BossEncounter {
   target=144
   safeLane=1
   side:1|-1=1
+  parryTime=0
   parried=false
   hit=false
   cue:BossCue|null=null
@@ -88,7 +89,10 @@ export class BossEncounter {
   // x is the center; y is the lower edge, measured upward from ground.
   zones(warning=false):Zone[]{
     if(this.state!==(warning?'telegraph':'active'))return []
-    const u=warning?0:clamp(this.time/this.pattern.active,0,1)
+    return this.zonesAt(warning?0:this.time/this.pattern.active,warning)
+  }
+  zonesAt(progress:number,warning=false):Zone[]{
+    const u=clamp(progress,0,1)
     switch(this.attack){
       case 'fan':
         return [-62,0,62].map((offset,i)=>({
@@ -124,7 +128,7 @@ export class BossEncounter {
   parry(){
     if(this.state!=='active'||this.hit||this.parried||!['sickle','echo','stampede'].includes(this.attack))return
     const z=this.zones()[0]
-    if(z&&Math.abs(z.x-this.x)<85){this.parried=true;this.cue='phase'}
+    if(z&&Math.abs(z.x-this.x)<85){this.parried=true;this.parryTime=this.time;this.cue='phase'}
   }
   tick(dt:number,axis:number,feet:number):boolean{
     if(this.state==='done')return false

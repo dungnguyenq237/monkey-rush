@@ -1,8 +1,10 @@
+import { backdropFragment, coverLandscape } from './biome-backdrop.js'
 import { footfall } from './locomotion.js'
 import { disciplines } from './expedition.js'
 import { footAnchors } from './foot-anchors.js'
 import { jungleAtlas, jungleLife } from './jade.js'
 import { guardianMotion } from './guardian-motion.js'
+import { paintCast } from './cast-sequence.js'
 import { guardianSpells } from './guardian-spells.js'
 import { effectAtlas } from './jade-fx.js'
 import { visibleChunks, variation } from './parallax.js'
@@ -13,14 +15,15 @@ type Texture={id:WebGLTexture;w:number;h:number}
 type Bundle={stage:number;bg:Texture;actor:Texture;land:Texture;stride:Texture;guardians:Texture;spells:Texture;scenery?:Texture;combat?:Texture;reactions?:Texture}
 const vert=`attribute vec2 p,uv;attribute vec4 tint;uniform vec2 size;varying vec2 v;varying vec4 c;void main(){gl_Position=vec4(p/size*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);v=uv;c=tint;}`
 const frag=`precision highp float;varying vec2 v;varying vec4 c;uniform sampler2D tex;void main(){gl_FragColor=texture2D(tex,v)*c;}`
-function program(gl:WebGLRenderingContext){
+function program(gl:WebGLRenderingContext,fragment=frag){
   const p=gl.createProgram()!
-  for(const [type,src] of [[gl.VERTEX_SHADER,vert],[gl.FRAGMENT_SHADER,frag]] as const){
+  for(const [type,src] of [[gl.VERTEX_SHADER,vert],[gl.FRAGMENT_SHADER,fragment]] as const){
     const shader=gl.createShader(type)!
     gl.shaderSource(shader,src);gl.compileShader(shader)
     if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader)||'Shader failed')
     gl.attachShader(p,shader);gl.deleteShader(shader)
   }
+  for(const [i,name] of ['p','uv','tint'].entries())gl.bindAttribLocation(p,i,name)
   gl.linkProgram(p)
   if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p)||'WebGL link failed')
   return p
@@ -48,6 +51,9 @@ function paintGround(stage:number){
 }
 export class Renderer{
   private gl:WebGLRenderingContext
+  private spriteProgram:WebGLProgram
+  private landscapeProgram:WebGLProgram
+  private landscapeUniforms:Record<string,WebGLUniformLocation|null>
   private data=new Float32Array(8*6*340)
   private used=0
   private current:Texture|null=null
@@ -75,6 +81,7 @@ export class Renderer{
   private court?:Texture
   private sanctum?:Texture
   private jadeProps?:Texture
+  private castSheet!:Texture
   private fx?:Texture
   private spells?:Texture
   private guardians?:Texture
@@ -94,7 +101,9 @@ export class Renderer{
     const gl=canvas.getContext('webgl',{alpha:false,depth:false,antialias:false,powerPreference:'low-power'})
     if(!gl)throw Error('Trình duyệt chưa bật WebGL. Hãy bật tăng tốc đồ họa rồi tải lại.')
     this.gl=gl
-    const p=program(gl);gl.useProgram(p);this.size=gl.getUniformLocation(p,'size')
+    this.landscapeProgram=program(gl,backdropFragment)
+    this.landscapeUniforms=Object.fromEntries(['size','clock','world','atmosphere'].map(key=>[key,gl.getUniformLocation(this.landscapeProgram,key)]))
+    const p=this.spriteProgram=program(gl);gl.useProgram(p);this.size=gl.getUniformLocation(p,'size')
     this.buffer=gl.createBuffer()!;gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);gl.bufferData(gl.ARRAY_BUFFER,this.data.byteLength,gl.DYNAMIC_DRAW)
     for(const [name,n,offset] of [['p',2,0],['uv',2,8],['tint',4,16]] as const){
       const loc=gl.getAttribLocation(p,name);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,n,gl.FLOAT,false,32,offset)
@@ -131,8 +140,8 @@ export class Renderer{
     const jade=stage===0
     // Shared Jade illustration sheets also supply neutral effects and player actions.
     if(!this.props){
-      ;[this.props,this.depth,this.court,this.sanctum,this.actions,this.jadeProps]=await Promise.all(
-        ['props','jade-depth','jade-court','jade-sanctum','jade-actions','jade-props'].map(n=>this.load(n)))
+      ;[this.props,this.depth,this.court,this.sanctum,this.actions,this.jadeProps,this.castSheet]=await Promise.all(
+        ['props','jade-depth','jade-court','jade-sanctum','jade-actions','jade-props','cast-sequence'].map(n=>this.load(n)))
       this.jungle??=this.upload(jungleAtlas());this.fx??=this.upload(effectAtlas())
     }
     if(jade)this.master=await this.load('jade-master')
@@ -371,6 +380,26 @@ export class Renderer{
     }
     this.quad(this.spells!,x-w/2,y-h/2,w,h,(id%3)/3,Math.floor(id/3)/6,1/3,1/6,ink==='safe'?.45:1,ink==='danger'?.47:1,ink==='danger'?.38:1,alpha,0,angle)
   }
+  private drawLandscape(W:number,H:number,pos:number,clock:number,reduced:boolean){
+    const gl=this.gl,uniforms=this.landscapeUniforms
+    const crop=coverLandscape(W,H,this.bg.w,this.bg.h,reduced?0:pos)
+    this.flush()
+    gl.useProgram(this.landscapeProgram)
+    gl.uniform2f(uniforms.size,W,H)
+    gl.uniform1f(uniforms.clock,reduced?0:clock)
+    gl.uniform1f(uniforms.world,this.activeStage)
+    gl.uniform3f(uniforms.atmosphere,this.tint[0],this.tint[1],this.tint[2])
+    this.quad(this.bg,0,0,W,H,crop.x,crop.y,crop.w,crop.h)
+    this.flush()
+    gl.useProgram(this.spriteProgram)
+  }
+  private castFrame=(row:number,frame:number,x:number,y:number,w:number,h:number,alpha:number,angle=0)=>{
+    const f=Math.min(5,Math.max(0,frame)),first=Math.floor(f),blend=f-first
+    const [r,g,b]=this.tint
+    const draw=(col:number,opacity:number)=>this.quad(this.castSheet,x-w/2,y-h/2,w,h,col/6,row/4,1/6,.25,r,g,b,opacity,0,angle)
+    draw(first,alpha*(1-blend))
+    if(blend>.001)draw(first+1,alpha*blend)
+  }
   private drawGuardian(b:BossEncounter,W:number,floor:number,reduced:boolean){
     const main=b.kind==='main',size=Math.min(W*.43,main?292:213)
     const body=guardianMotion(b,W,size,reduced)
@@ -389,6 +418,7 @@ export class Renderer{
       this.quad(this.master,body.x-width/2,floor-size+3-body.lift,width,size,pose/4,main?.5:0,.25,.5,1,1,1,fade,0,body.tilt)
     }else this.quad(this.guardians!,body.x-width/2,floor-size+3-body.lift,width,size,col/3,row/6,1/3,1/6,1,1,1,fade,0,body.tilt)
     guardianSpells(b,body,size,W,floor,reduced,this.spellStamp)
+    paintCast(b,body,size,W,floor,reduced,this.castFrame)
   }
   draw(run:Run,runner:number,reduced:boolean){
     if(this.activeStage!==run.stage)this.activate(run.stage)
@@ -399,7 +429,6 @@ export class Renderer{
     const roadX=Math.min(W*.24,238)
     const playerX=roadX+((boss?.x??run.exitX)*arenaScale-roadX)*mix,floor=H*(track+(.674-track)*mix)
 
-    const scenery=[11,11,14,13,14,13,15,12,14,13,14][run.stage]
     if(this.jade){
       if(boss){
         if(boss.state==='intro'&&boss.time<.68&&!reduced){
@@ -414,26 +443,13 @@ export class Renderer{
       }
       if(!reduced)jungleLife(this.stamp,W,H,floor,pos,clock,false)
     }else{
-      const tileW=Math.max(W*.89,H*this.bg.w/this.bg.h)
-      const shift=reduced?0:pos*.115,first=Math.floor(shift/tileW)
-      for(let i=first;i<=first+2;i++)this.quad(this.bg,i*tileW-shift,0,tileW+.2,H,i%2?1:0,0,i%2?-1:1)
-      this.quad(this.white,0,0,W,H,0,0,1,1,.08,.12,.14,.1)
-      // Distant landmarks, a play surface, and near-camera particles scroll independently.
+      this.drawLandscape(W,H,pos,clock,reduced)
       if(this.scenery){
         const scenery=this.scenery
-        visibleChunks(pos,.28,650,W,(id,x)=>{
-          const h=Math.min(225,H*.38)*(1+variation(id,39)*.22)
-          this.quad(scenery,x,floor-h,h*1.6,h,0,0,1/3,1,.82,.86,.89,.64)
+        visibleChunks(reduced?0:pos,.53,680,W,(id,x)=>{
+          const h=Math.min(207,H*.34)*(1+variation(id,run.stage)*.23)
+          this.quad(scenery,x,floor-h+3,h,h,0,0,.5,1,.91,.94,.94,.92,reduced?0:Math.sin(clock*1.4+id)*2)
         })
-        visibleChunks(pos,.61,520,W,(id,x)=>{
-          const h=Math.min(229,H*.44)*(1+variation(id,run.stage)*.25)
-          this.quad(scenery,x,floor-h+4,h*1.15,h,1/3,0,1/3,1,1,1,1,.94,reduced?0:Math.sin(clock*1.4+id)*3)
-        })
-      }
-      const travel=pos*.39
-      for(let i=Math.floor(travel/470)-1;i<=(travel+W)/470+1;i++){
-        const size=90+Math.abs(i*41)%63
-        if(!this.scenery)this.prop(scenery,i*470-travel+114,floor-10,size,.62,.77)
       }
     }
     const blend=run.transformation
@@ -537,12 +553,12 @@ export class Renderer{
     if(this.jade&&!reduced)jungleLife(this.stamp,W,H,floor,pos,clock,true)
     const nearTravel=reduced?0:pos*1.24
     if(this.jade&&!boss)this.overhead(reduced?0:pos,W,H,clock,reduced)
-    if(!this.jade)for(let i=Math.floor(nearTravel/790)-1;i<=(nearTravel+W)/790+1;i++){
-      const size=Math.min(130,(H-floor)*.8)
-      if(this.scenery){
-        const h=Math.min(H*.27,145)
-        this.quad(this.scenery,i*790-nearTravel+53,-h*.10,h*1.5,h,2/3,0,1/3,1,.75,.80,.82,.84,reduced?0:Math.sin(clock*1.75+i)*6)
-      }else this.prop(scenery,i*790-nearTravel+53,H+size*.27,size,.8,.46)
+    if(this.scenery){
+      const scenery=this.scenery
+      visibleChunks(nearTravel,1,895,W,(id,x)=>{
+        const size=Math.min(H*.23,137)
+        this.quad(scenery,x+38,-6,size,size,.5,0,.5,1,.88,.91,.91,.95,reduced?0:Math.sin(clock*1.7+id)*4)
+      })
     }
     this.flush()
   }
