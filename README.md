@@ -36,3 +36,5 @@ Phi Vũ now leaps into a three-feather volley that locks three landing marks. B�
 Jade Jungle features two dodge arenas. Phi Vũ locks a target before dropping paired feathers and throws a crescent that returns. Bích Lân raises antlers, sends ground crests across the arena and closes two of three lanes in its final crown attack. Move with Left/Right or A/D, jump with Space, or use the touch buttons. The expedition starts with two hearts. Entering an arena preserves remaining health and shield. Clean dodges exhaust the guardian.
 
 The arena effects use the warning, release, impact and afterimage timing studied in [Pixel VFX Codex](https://github.com/888wing/pixel-vfx-codex/tree/7636ee6). The sprite atlases and WebGL implementation are original to Monkey Rush.
+
+Interface design review followed [unslop by Damir Sokolovsky](https://github.com/heydamir/unslop), licensed under CC BY 4.0.

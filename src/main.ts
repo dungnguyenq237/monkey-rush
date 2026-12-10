@@ -3,7 +3,7 @@ import { Run, type Sound } from './game.js'
 import { disciplines } from './expedition.js'
 import { Renderer } from './renderer.js'
 import { persist, readSave } from './save.js'
-import { asset, landscape, pad, worlds } from './worlds.js'
+import { asset, landscape, worlds } from './worlds.js'
 
 function el<T extends HTMLElement=HTMLElement>(id:string){const node=document.getElementById(id);if(!node)throw Error('Missing element '+id);return node as T}
 const icon=(name:string)=>'<svg aria-hidden="true"><use href="#i-'+name+'"/></svg>'
@@ -50,22 +50,26 @@ function setSound(){el('sound').innerHTML=icon(save.muted?'muted':'sound');el('s
 function refresh(){
   const scene=document.querySelector<HTMLElement>('.scene')!
   scene.style.backgroundImage='url('+landscape(stage)+')'
-  el('placeNo').textContent='VÙNG ĐẤT '+pad(stage+1)
   el('placeName').textContent=worlds[stage].name
   el('mapCount').textContent='Kỷ lục '+save.endlessBest+' m'
-  cards.innerHTML=worlds.map((w,i)=>`<article class="card"><img src="${asset('map-'+i)}" alt="" loading="lazy"><span class="card-label"><small>${w.runner}</small><b>${w.name}</b></span></article>`).join('')
+  cards.innerHTML=worlds.map((w,i)=>`<article class="card">
+    <img src="${asset('map-'+i)}" alt="" loading="lazy">
+    <h3 class="waypoint">${w.name}</h3><p>${w.runner}</p>
+    <div class="encounters"><a href="?map=${i+1}&amp;boss=mini" aria-label="Boss phụ tại ${w.name}">Boss phụ</a>
+    <a href="?map=${i+1}&amp;boss=main" aria-label="Boss chính tại ${w.name}">Boss chính</a></div>
+  </article>`).join('')
   setSound()
 }
 function close(){if(modal.open)modal.close()}
 function show(label:string,title:string,content:string,buttons:string,canClose=true){
-  panel.innerHTML=`${canClose?'<button class="round close" data-act="close" aria-label="Đóng">'+icon('close')+'</button>':''}<div class="eyebrow"><i></i>${label}</div><h2 id="dialogTitle">${title}</h2>${content}${buttons?'<div class="actions">'+buttons+'</div>':''}`
+  panel.innerHTML=`${canClose?'<button class="round close" data-act="close" aria-label="Đóng">'+icon('close')+'</button>':''}${label?'<p class="context">'+label+'</p>':''}<h2 id="dialogTitle">${title}</h2>${content}${buttons?'<div class="actions">'+buttons+'</div>':''}`
   if(!modal.open)modal.showModal()
   ;(panel.querySelector('.primary, .chosen, .close') as HTMLElement|null)?.focus({preventScroll:true})
 }
 const btn=(act:string,label:string,primary=false)=>`<button class="${primary?'primary':'secondary'}" data-act="${act}">${label}</button>`
 function help(){
   const names=['Chuối','Chuối vàng ×5','Cuồng nộ','Khiên một lần','Nam châm','Siêu nhảy']
-  show('HƯỚNG DẪN','Cách chơi',`<ul><li>Chạm màn hình, <kbd>Space</kbd> hoặc <kbd>↑</kbd> để nhảy. Giữ để nhảy cao hơn.</li><li>Nhấn thêm một lần trên không để nhảy đôi. Nhấn <kbd>P</kbd> hoặc <kbd>Esc</kbd> để tạm dừng.</li><li>Mỗi vùng có một boss phụ và một boss chính. Dùng ←/→ hoặc A/D để đổi vị trí, Space để nhảy. Né trọn đòn để làm boss mất sức.</li><li>Nhấn <kbd>X</kbd> hoặc nút Chiêu để dùng kỹ năng của nhân vật. Hồi chiêu 8 giây.</li><li>Thắng boss chính để đi tiếp và hóa thân thành chiến binh của vùng mới. Hai tim và khiên thuộc về cả lượt chạy.</li></ul><div class="help-props">${names.map((n,i)=>'<span><i style="background-position:'+((i+5)%4)*100/3+'% '+Math.floor((i+5)/4)*100/3+'%"></i>'+n+'</span>').join('')}</div>`,btn('close','Đã hiểu',true))
+  show('','Cách chơi',`<ul><li>Chạm màn hình, <kbd>Space</kbd> hoặc <kbd>↑</kbd> để nhảy. Giữ để nhảy cao hơn.</li><li>Nhấn thêm một lần trên không để nhảy đôi. Nhấn <kbd>P</kbd> hoặc <kbd>Esc</kbd> để tạm dừng.</li><li>Mỗi vùng có một boss phụ và một boss chính. Dùng ←/→ hoặc A/D để đổi vị trí, Space để nhảy. Né trọn đòn để làm boss mất sức.</li><li>Nhấn <kbd>X</kbd> hoặc nút Chiêu để dùng kỹ năng của nhân vật. Hồi chiêu 8 giây.</li><li>Thắng boss chính để đi tiếp và hóa thân thành chiến binh của vùng mới. Hai tim và khiên thuộc về cả lượt chạy.</li></ul><div class="help-props">${names.map((n,i)=>'<span><i style="background-position:'+((i+5)%4)*100/3+'% '+Math.floor((i+5)/4)*100/3+'%"></i>'+n+'</span>').join('')}</div>`,btn('close','Đã hiểu',true))
 }
 function menu(){
   if(preview){location.assign('./');return}
@@ -114,14 +118,14 @@ async function start(){
   }catch(e){
     el<HTMLButtonElement>('play').disabled=false
     el('play').lastElementChild!.textContent='Bắt đầu chạy'
-    view='result';show('ĐỒ HỌA','Chưa thể mở đường chạy','<p id="errorMsg"></p>',btn('retry','Thử lại',true)+btn('home','Về hành trình'),false)
+    view='result';show('WebGL','Chưa thể mở đường chạy','<p id="errorMsg"></p>',btn('retry','Thử lại',true)+btn('home','Về hành trình'),false)
     el('errorMsg').textContent=e instanceof Error?e.message:'Hãy thử tải lại trang.'
   }
 }
 function resume(){if(!run)return;close();view='run';last=0;acc=0;resetInput();field.focus({preventScroll:true});cancelAnimationFrame(raf);raf=requestAnimationFrame(frame)}
 function pause(){
   if(view!=='run'||!run)return;view='paused';resetInput();cancelAnimationFrame(raf)
-  show('MAP '+pad(stage+1), 'Tạm dừng',`<p>${worlds[stage].name} · ${run.meters} m</p>`,btn('resume','Tiếp tục',true)+btn('home','Về hành trình'),false)
+  show('Vùng '+(stage+1), 'Tạm dừng',`<p>${worlds[stage].name} · ${run.meters} m</p>`,btn('resume','Tiếp tục',true)+btn('home','Về hành trình'),false)
 }
 function finish(r:Run){
   view='result';resetInput()
@@ -136,15 +140,15 @@ function hud(){
   el<HTMLButtonElement>('skill').disabled=remaining>0
   el('skill').textContent=disciplines[run.stage].skill+(remaining?' · '+remaining+'s':' · X')
   el('fruitCount').textContent=String(run.fruit)
-  el('hudPower').textContent=['♥'.repeat(run.hp)+'♡'.repeat(2-run.hp),run.shield?'Khiên':'',run.rage>0?'Cuồng nộ '+Math.ceil(run.rage)+'s':'',run.magnet>0?'Nam châm '+Math.ceil(run.magnet)+'s':'',run.superJump>0?'Siêu nhảy '+Math.ceil(run.superJump)+'s':''].filter(Boolean).join(' · ')
-  el('meterFill').style.width=Math.min(100,run.mapMeters/run.target*100)+'%'
+  el('hudPower').textContent=[run.hp+'/2 máu',run.shield?'Khiên':'',run.rage>0?'Cuồng nộ '+Math.ceil(run.rage)+'s':'',run.magnet>0?'Nam châm '+Math.ceil(run.magnet)+'s':'',run.superJump>0?'Siêu nhảy '+Math.ceil(run.superJump)+'s':''].filter(Boolean).join(' · ')
+  el('meterFill').style.transform='scaleX('+Math.min(1,run.mapMeters/run.target)+')'
   const boss=run.boss
   el('bossHud').hidden=!boss;el('bossControls').hidden=!boss
   if(boss){
-    el('bossName').textContent=(boss.kind==='mini'?'MINI BOSS':'BOSS · '+(boss.phase+1)+'/'+boss.phaseCount)+' · '+boss.name
-    el('bossHealth').style.width=(100*(1-boss.progressRatio))+'%'
-    el('bossLives').textContent='♥'.repeat(Math.max(0,boss.hp))+'♡'.repeat(2-Math.max(0,boss.hp))+(run.shield?'  ◈ Khiên':'')
-    el('bossStatus').textContent=boss.state==='intro'?'Chuẩn bị!':boss.state==='phase'?'GIAI ĐOẠN '+(boss.phase+1):boss.state==='victory'||boss.state==='done'?'CHIẾN THẮNG':boss.state==='telegraph'||boss.state==='active'?boss.instruction:boss.parried?'Đỡ đòn thành công!':boss.hit?'Thử lại đòn này':'Né thành công!'
+    el('bossName').textContent=(boss.kind==='mini'?'Boss phụ':'Boss chính · '+(boss.phase+1)+'/'+boss.phaseCount)+' · '+boss.name
+    el('bossHealth').style.transform='scaleX('+(1-boss.progressRatio)+')'
+    el('bossLives').textContent=preview?'Luyện tập':Math.max(0,boss.hp)+'/2 máu'+(run.shield?' · Khiên':'')
+    el('bossStatus').textContent=boss.state==='intro'?'Chuẩn bị':boss.state==='phase'?'Giai đoạn '+(boss.phase+1):boss.state==='victory'||boss.state==='done'?'Chiến thắng':boss.state==='telegraph'||boss.state==='active'?boss.instruction:boss.parried?'Đỡ đòn thành công':boss.hit?'Thử lại đòn này':'Né thành công'
   }
   el('tutorial').hidden=!!boss||run.clock>5
   
@@ -202,7 +206,7 @@ document.addEventListener('keyup',e=>{if(moveKeys.has(e.code)){keys.delete(e.cod
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
 window.addEventListener('blur',pause)
 window.addEventListener('resize',()=>{if(!arena.hidden&&renderer&&run){renderer.resize();renderer.draw(run,run.stage,reduced.matches)}})
-field.addEventListener('webglcontextlost',e=>{e.preventDefault();cancelAnimationFrame(raf);renderer=undefined;view='result';show('ĐỒ HỌA','WebGL bị gián đoạn','<p>Chờ trình duyệt khôi phục đồ họa, sau đó chạy lại map.</p>',btn('home','Về hành trình',true),false)})
+field.addEventListener('webglcontextlost',e=>{e.preventDefault();cancelAnimationFrame(raf);renderer=undefined;view='result';show('WebGL','WebGL bị gián đoạn','<p>Chờ trình duyệt khôi phục đồ họa, sau đó chạy lại map.</p>',btn('home','Về hành trình',true),false)})
 refresh()
 function warmFirstWorld(){
   if(view!=='home'||document.hidden)return
